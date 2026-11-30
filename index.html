@@ -510,6 +510,7 @@ function buildKV() {
   KW.forEach((w, c) => {
     s += `<g id="kvc${c}">`;
     for (let r = 0; r < 12; r++) s += `<rect id="kvl${c}_${r}" x="${KX(c)}" y="${KLY(r)}" width="100" height="40" rx="5" fill="${TEAL}" fill-opacity="${[.3, .5, .75, 1][Math.floor(r / 3)]}"/>`;
+    for (let r = 0; c >= KP && r < 9; r++) s += `<rect id="kvd${c}_${r}" x="${KX(c) + 2}" y="${KLY(r) + 2}" width="96" height="36" rx="5" fill="none" stroke="${TEAL}" stroke-width="3" stroke-dasharray="9 6"/>`;
     s += T(KX(c) + 50, 3085, 44, 'cjk', w, `${MID} font-weight="900" fill="${INK}"`);
     for (let r = 0; r < 12; r++) s += `<rect x="${KX(c)}" y="${3125 + r * 46}" width="100" height="40" rx="5" fill="${BLUE}"/>`;
     s += '</g>'; });
@@ -519,6 +520,8 @@ function buildKV() {
     + T(1410, 2745, 50, 'cjk', '每個字 12 份', `id="kvLoopT" font-weight="900" fill="${INK}"`) + T(1410, 3415, 50, 'cjk', '每個字 12 份', `font-weight="900" fill="${INK}"`);
   s += `<g id="kvBr"><path d="M${KX(0)} 2412H${KX(2) + 100}M${KX(3)} 2412H${KX(5) + 100}" stroke="${INK}" stroke-opacity=".4" stroke-width="4"/>`
     + T((KX(0) + KX(2) + 100) / 2, 2395, 40, 'hand', '讀題目：全留', `${MID} fill="${PINKI}"`) + T((KX(3) + KX(5) + 100) / 2, 2395, 40, 'hand', '生字：留第 4 圈', `${MID} fill="${TEAL}"`) + '</g>';
+  s += `<g id="kvLeg"><rect x="1410" y="2795" width="60" height="30" rx="5" fill="${TEAL}"/>` + T(1485, 2822, 40, 'cjk', '存著', `fill="${INK}"`)
+    + `<rect x="1412" y="2857" width="56" height="26" rx="5" fill="none" stroke="${TEAL}" stroke-width="3" stroke-dasharray="9 6"/>` + T(1485, 2882, 40, 'cjk', '算過、用完就丟', `fill="${INK}"`) + '</g>';
   return s + '</g>';
 }
 
@@ -613,7 +616,7 @@ const meterSet = (cells, n, c) => cells.forEach((r, j) => r.setAttribute('fill',
 const obars = OURO.map((o, i) => { const g = E('ob' + i); return {fr:g.querySelector('.fr'), sh:g.querySelector('.sh'), v:o[2]}; });
 const oNotes = [E('oN0'), E('o3b'), E('o3t')];
 const cotA = E('gCotA'), cotB = E('gCotB');
-const kvCols = KW.map((_, c) => ({g:E('kvc' + c), loop:[...Array(12)].map((_, r) => E(`kvl${c}_${r}`))})), kvBr = E('kvBr'), kvLoopT = E('kvLoopT');
+const kvCols = KW.map((_, c) => ({g:E('kvc' + c), loop:[...Array(12)].map((_, r) => E(`kvl${c}_${r}`)), dash:c >= KP ? [...Array(9)].map((_, r) => E(`kvd${c}_${r}`)) : []})), kvBr = E('kvBr'), kvLoopT = E('kvLoopT'), kvLeg = E('kvLeg');
 const lampEls = LX.map((_, i) => { const g = E('lamp' + i); return {glow:g.querySelector('.glow'), pool:g.querySelector('.pool'), bulb:g.querySelector('.bulb'), lab:g.querySelector('.lab')}; });
 const cbars = []; CG.forEach((g, gi) => g.v.forEach((v, j) => cbars.push({r:E(`cb${gi}${j}`), lab:E(`cv${gi}${j}`), v})));
 const exDots = EX_W.map((_, i) => [0, 1, 2, 3].map(k => E(`ex${i}_${k}`)));
@@ -843,12 +846,18 @@ function frame(now) {
 
   // KV cache notebooks
   setO(G.kv, vis(cur.kv));
-  { // step A: words arrive one by one, each adds 12 loop cells vs 3 plain cells; step B: generated words keep only loop 4
-    const onA = s.k === 'kv1' && !RM;
+  { // step A: words arrive one by one, each adds 12 loop cells vs 3 plain cells
+    // step B: each generated word still runs loops 1-4, then its loop 1-3 cells turn into dashed outlines (computed, not kept)
+    const onA = s.k === 'kv1' && !RM, onB = s.k === 'kv2' && !RM;
     kvCols.forEach((col, c) => {
       setO(col.g, onA ? clamp01((st - .4 - c * .55) / .25) : 1);
-      col.loop.forEach((cell, r) => setO(cell, c >= KP && r < 9 ? 1 - .9 * cur.kvr : 1)); });
-    setO(kvBr, cur.kvr); setT(kvLoopT, cur.kvr > .5 ? '生出的字 3 份' : '每個字 12 份');
+      const t0 = .4 + (c - KP) * 1.3;
+      col.loop.forEach((cell, r) => {
+        if (c < KP) return setO(cell, 1);
+        if (onB) { const drop = r < 9 ? clamp01((st - t0 - 1.3) / .3) : 0;
+          setO(cell, clamp01((st - t0 - Math.floor(r / 3) * .25) / .2) * (1 - drop)); if (r < 9) setO(col.dash[r], drop); }
+        else { setO(cell, r < 9 ? 1 - cur.kvr : 1); if (r < 9) setO(col.dash[r], cur.kvr); } }); });
+    setO(kvBr, cur.kvr); setO(kvLeg, cur.kvr); setT(kvLoopT, cur.kvr > .5 ? '生出的字存 3 份' : '每個字 12 份');
   }
 
   // LoopFormer

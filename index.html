@@ -1,0 +1,907 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Loop Transformer</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=IBM+Plex+Mono:wght@400;600&family=LXGW+WenKai+TC:wght@400;700&family=Noto+Sans+TC:wght@400;500;700;900&display=swap">
+<style>
+/* Layout: one printed poster the camera pans across. Copy sits in a paper column on the left (on top on phones); the scene fills the rest.
+   Two riso inks: blue = the model and its layers, fluorescent pink = the data moving through it and the point being made; teal = the loop itself. */
+:root{
+  --paper:#eceee8; --paper-rgb:236,238,232; --sheet:#fbfbf7;
+  --ink:#1b2342; --muted:#596079; --rule:rgba(27,35,66,.16);
+  --blue:#2747d0; --pink:#ff3d8b; --pink-ink:#d1126a; --teal:#0a7f72; --dusk:#b8c4ee;
+  --f-cjk:'Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
+  --f-disp:'Bricolage Grotesque','Noto Sans TC','PingFang TC','Microsoft JhengHei',sans-serif;
+  --f-mono:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;
+  --f-hand:'LXGW WenKai TC','Kaiti TC','BiauKai','STKaiti','DFKai-SB',serif;
+  color-scheme:light;
+}
+html,body{height:100%;overflow:hidden}
+body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--f-cjk);-webkit-font-smoothing:antialiased}
+.cjk{font-family:var(--f-cjk)} .disp{font-family:var(--f-disp)} .mono{font-family:var(--f-mono)} .hand{font-family:var(--f-hand)}
+
+/* ---------- world ---------- */
+#viewport{position:fixed;inset:0;overflow:hidden;outline:none;cursor:pointer}
+#viewport:focus-visible{box-shadow:inset 0 0 0 3px var(--blue)}
+#drift,#cam{position:absolute;left:0;top:0;transform-origin:0 0}
+#drift{will-change:transform}
+#cam{width:11700px;height:6100px}
+.wobj{position:absolute}
+#world{left:0;top:0;width:11700px;height:6100px;overflow:visible}
+#ptitle{left:230px;top:380px;isolation:isolate;font:800 230px/1 var(--f-disp);letter-spacing:-.01em;white-space:nowrap}
+#ptitle span{display:block}
+#ptitle .l1{color:var(--pink)}
+#ptitle .l2{position:absolute;left:0;top:0;color:var(--blue);transform:translate(10px,8px);mix-blend-mode:multiply}
+
+/* ---------- overlays ---------- */
+#wash{position:fixed;inset:0;z-index:1;pointer-events:none;opacity:0;mix-blend-mode:multiply;
+  background:radial-gradient(circle,rgba(39,71,208,.32) 0 1.2px,transparent 1.7px) 0 0/7px 7px,var(--dusk)}
+#fogSide,#fogFoot{position:fixed;z-index:2;pointer-events:none;transition:opacity .6s}
+#fogSide{inset:0}
+body.wide #fogSide{background:linear-gradient(90deg,rgba(var(--paper-rgb),.97) 0,rgba(var(--paper-rgb),.95) calc(var(--fx,40vw) - 20px),rgba(var(--paper-rgb),0) calc(var(--fx,40vw) + 40px))}
+body:not(.wide) #fogSide{background:linear-gradient(180deg,rgba(var(--paper-rgb),.97) 0,rgba(var(--paper-rgb),.95) calc(var(--fy,30vh) - 6px),rgba(var(--paper-rgb),0) calc(var(--fy,30vh) + 30px))}
+#fogFoot{left:0;right:0;bottom:0;height:110px;background:linear-gradient(0deg,rgba(var(--paper-rgb),.95) 0,rgba(var(--paper-rgb),0) 100%)}
+#grain{position:fixed;inset:0;z-index:3;pointer-events:none;opacity:.5;background-size:220px 220px}
+
+/* ---------- copy ---------- */
+#ui{position:fixed;inset:0;z-index:4;pointer-events:none}
+#copy{position:absolute;left:0;top:0;box-sizing:border-box;width:100%;transition:opacity .5s;
+  padding-top:max(26px,calc(env(safe-area-inset-top,0px) + 5.5vh));
+  padding-left:max(16px,calc(env(safe-area-inset-left,0px) + 3.2vw));
+  padding-right:max(16px,env(safe-area-inset-right,0px))}
+body.wide #copy{width:calc(min(35vw,600px) + max(16px,calc(env(safe-area-inset-left,0px) + 3.2vw)))}
+body.wide.statement #copy{width:calc(min(44vw,760px) + max(16px,calc(env(safe-area-inset-left,0px) + 3.2vw)))}
+body.statement #copy{padding-top:max(26px,18vh)}
+#head{margin:0;font-family:var(--f-disp);font-weight:900;font-size:clamp(24px,6.4vw,34px);line-height:1.24;letter-spacing:.005em;text-wrap:balance;color:var(--ink)}
+body.wide #head{font-size:clamp(28px,2.9vw,54px)}
+body.statement #head{font-size:clamp(28px,7.2vw,42px)}
+body.wide.statement #head{font-size:clamp(34px,4vw,74px)}
+#sub{margin:.8em 0 0;max-width:34em;font-size:15px;line-height:1.7;color:var(--muted)}
+body.wide #sub{font-size:clamp(15px,1.15vw,20px)}
+#sub:empty{display:none}
+.hot{color:var(--pink-ink)}
+.ch{display:inline;animation:chIn .55s cubic-bezier(.2,.7,.2,1) both}
+@keyframes chIn{from{opacity:0;color:var(--pink);filter:blur(5px)}}
+
+#foot{position:fixed;z-index:4;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:4px 16px;pointer-events:none;transition:opacity .5s;
+  padding-left:max(16px,calc(env(safe-area-inset-left,0px) + 3.2vw));padding-right:max(16px,calc(env(safe-area-inset-right,0px) + 3.2vw));
+  padding-block:10px max(14px,calc(env(safe-area-inset-bottom,0px) + 10px));font-size:clamp(11px,.85vw,13.5px);color:var(--muted)}
+#foot .l{display:flex;gap:1.2em;align-items:baseline;min-width:0}
+#pg{font-family:var(--f-disp);font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+#src{overflow-wrap:anywhere}
+#prog{position:fixed;z-index:4;left:0;bottom:0;width:0;height:3px;background:var(--blue);transition:width .6s,opacity .5s}
+#hint{position:fixed;z-index:5;top:max(16px,calc(env(safe-area-inset-top,0px) + 14px));right:max(16px,calc(env(safe-area-inset-right,0px) + 18px));padding:6px 14px;border:1px solid var(--rule);border-radius:999px;background:var(--sheet);color:var(--muted);font-size:13px;pointer-events:none;transition:opacity .8s}
+#notes{position:fixed;z-index:6;left:0;right:0;bottom:0;max-height:42vh;overflow:auto;background:var(--sheet);border-top:2px solid var(--ink);box-shadow:0 -20px 40px -30px rgba(27,35,66,.5);
+  padding:16px max(16px,calc(env(safe-area-inset-right,0px) + 3.2vw)) max(18px,calc(env(safe-area-inset-bottom,0px) + 16px)) max(16px,calc(env(safe-area-inset-left,0px) + 3.2vw))}
+#notes p{margin:0;max-width:60em;font-size:clamp(15px,1.2vw,19px);line-height:1.75;color:var(--ink);white-space:pre-line}
+#notes .meta{margin-top:.5em;font-size:13px;color:var(--muted)}
+@media (max-width:700px){#hint{display:none}}
+@media (prefers-reduced-motion:reduce){.ch{animation:none}}
+</style>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <pattern id="dotB" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(18)"><circle cx="8" cy="8" r="3.4" fill="#2747d0"/></pattern>
+    <pattern id="dotBs" width="11" height="11" patternUnits="userSpaceOnUse" patternTransform="rotate(18)"><circle cx="5.5" cy="5.5" r="1.9" fill="#2747d0"/></pattern>
+    <pattern id="dotP" width="16" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-14)"><circle cx="8" cy="8" r="4.2" fill="#ff3d8b"/></pattern>
+    <pattern id="dotT" width="15" height="15" patternUnits="userSpaceOnUse" patternTransform="rotate(30)"><circle cx="7.5" cy="7.5" r="3.4" fill="#0a7f72"/></pattern>
+    <radialGradient id="radFade"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff" stop-opacity=".85"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
+    <mask id="fade" maskContentUnits="objectBoundingBox"><rect width="1" height="1" fill="url(#radFade)"/></mask>
+    <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff3d8b"/></marker>
+    <marker id="ahT" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="4.5" markerHeight="4.5" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#0a7f72"/></marker>
+  </defs>
+</svg>
+
+<div id="viewport" tabindex="0" aria-label="簡報畫面：按右鍵或點畫面到下一步">
+ <div id="drift"><div id="cam">
+  <svg id="world" class="wobj" viewBox="0 0 11700 6100" aria-hidden="true"></svg>
+  <div id="ptitle" class="wobj" aria-hidden="true"><span class="l1">Loop<br>Transformer</span><span class="l2">Loop<br>Transformer</span></div>
+ </div></div>
+</div>
+
+<div id="wash" aria-hidden="true"></div>
+<div id="fogSide" aria-hidden="true"></div>
+<div id="fogFoot" aria-hidden="true"></div>
+<div id="grain" aria-hidden="true"></div>
+
+<div id="ui">
+  <div id="copy" aria-live="polite">
+    <h1 id="head"></h1>
+    <p id="sub"></p>
+  </div>
+  <div id="foot"><div class="l"><span id="pg"></span><span id="src"></span></div></div>
+</div>
+<div id="prog"></div>
+<div id="hint">→ 下一步　← 上一步　N 講稿</div>
+<div id="notes" hidden><p id="noteText"></p><p class="meta">重點（N 關閉）</p></div>
+
+<script>
+(() => {
+const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const $ = s => document.querySelector(s);
+const clamp01 = x => Math.max(0, Math.min(1, x));
+const ease = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const INK = '#1b2342', MUTED = '#596079', BLUE = '#2747d0', PINK = '#ff3d8b', PINKI = '#d1126a', TEAL = '#0a7f72', SHEET = '#fbfbf7', MIST = '#e3e8f6';
+
+/* ---------- content ---------- */
+// poster cells: 4 columns x 3 rows; each frame is the camera box for one region
+const R = {title:[100, 150, 1900, 1580], llm:[2025, 150, 1800, 1500], stk:[3975, 150, 1800, 1500], ana:[5925, 150, 1800, 1500],
+           cot:[5925, 2300, 1800, 1500], ouro:[3975, 2300, 1800, 1500], cost:[2025, 2300, 1800, 1500], kv:[75, 2300, 1800, 1500],
+           lf:[75, 4450, 1800, 1500], exit:[2025, 4450, 1800, 1500], edge:[3975, 4450, 1800, 1500], mem:[5925, 4450, 1800, 1500], space:[7875, 2300, 1800, 1500], kvq:[7875, 150, 1800, 1500], time:[7875, 4450, 1800, 1500], reads:[9825, 4450, 1800, 1500]};
+const S_SA = 'Saunshi 等，Reasoning with Latent Thoughts: On the Power of Looped Transformers，ICLR 2025（2025 年 2 月）';
+const S_OU = 'Zhu 等（ByteDance），Scaling Latent Reasoning via Looped Language Models（Ouro），arXiv 2510.25741（2025 年 10 月）';
+const S_LF = 'Jeddi 等，LoopFormer，ICLR 2026（2026 年 2 月），3.3 節';
+const steps = [
+ {cam:R.title, t:{title:1}, statement:1,
+  head:'Loop transformer：<br><span class="hot">同一段層，反覆跑幾次。</span>',
+  sub:'也叫 looped transformer。這幾篇論文在問：小模型多繞幾圈，推理能不能追上大模型。',
+  note:'• 今天報一個最近看到的技術：loop transformer\n• 它也叫 looped transformer\n• 做法是讓模型的同一段層反覆跑好幾次\n• 想問的是：小模型多繞幾圈，推理能不能追上大模型\n• 先從 LLM 怎麼寫字講起'},
+ {cam:R.llm, t:{llm:1}, k:'llm',
+  head:'LLM 寫字，就像手機輸入法：<br>一直猜下一個字。',
+  sub:'LLM 看前面的字，猜下一個字，接上去再猜下一個。一整段回答，就是這樣一個字一個字接出來的。',
+  src:'畫面上的選字是舉例',
+  note:'• 手機打字時，鍵盤上方會跳出下一個字的建議\n• LLM 做的事情一樣：看前面的字，猜下一個字\n• 猜出來就接上去，再猜下一個\n• 一整段回答，就是這樣一個字一個字接出來的\n• 精確地說，LLM 猜的單位叫 token'},
+ {cam:R.stk, t:{stackL:1, tokL:1},
+  head:'負責猜字的是 transformer：<br>字變成向量，一層一層往上算。',
+  sub:'向量就是一長串數字。每經過一層，這串數字就被改一次；最上面一層再把它變回下一個字。',
+  src:'圖中的層數是示意',
+  note:'• Ouro 論文拿來比的 Qwen、Llama、Gemma，都是一般的 transformer\n• 前面的字從最下面一層進去，先變成一長串數字，叫向量\n• 每一層都把向量再處理一次，往上交\n• 最上面一層把向量變回下一個字\n• 每一層都有自己的參數，參數就是模型學到的數字'},
+ {cam:R.ana, t:{ana:1}, k:'ana',
+  head:'想讓模型更厲害，以前是加層數；<br>loop 是同一段層多跑幾遍。',
+  sub:'就像改報告：加層數像找更多人各看 1 遍；loop 像 1 個人看 3 遍，每遍改一點。',
+  src:S_SA + '，摘要第一句；Ouro 前言',
+  note:'• Saunshi 和 Ouro 的論文開頭都說：過去讓 LLM 變強，主要靠把模型做大，特別是加層數\n• 這像改報告時，找更多人各看 1 遍\n• Loop transformer 走另一條路\n• 它像 1 個人把同一份報告看 3 遍，每遍改一點'},
+ {cam:R.stk, t:{stackL:.3, stackR:1, tokR:1},
+  head:'Loop transformer：<br>向量繞 4 圈，才變回字。',
+  sub:'第 3 層算完的向量直接送回第 1 層。繞 4 圈，向量一樣經過 12 層，模型卻只有 3 層的參數。',
+  src:'圖中的層數、圈數是示意',
+  note:'• 這個模型只放 3 層\n• 第 3 層算完的向量，不變回字，直接送回第 1 層當輸入\n• 繞 4 圈，向量一共經過 12 層的處理\n• 4 圈繞完，才把向量變回下一個字\n• 模型的參數只有 3 層的量'},
+ {cam:R.stk, t:{stackL:1, stackR:1, tokL:1, tokR:1, approx:1},
+  head:'很多推理題要的是層數多，<br>不是參數多。',
+  sub:'Saunshi 等人：k 層繞 L 圈，推理題的表現接近 k×L 層的一般模型。',
+  src:S_SA,
+  note:'• 兩邊的向量都經過 12 層\n• Saunshi 等人測了加法、數學題這類推理題\n• 3 層繞 4 圈，表現接近 12 層的一般模型\n• 也明顯比只跑 1 次的 3 層好\n• 3 和 4 是我舉的例子，論文寫成 k 和 L'},
+ {cam:R.space, t:{space:1, spA:1}, k:'spA',
+  head:'向量是空間裡的一個點，<br>方向帶著意思。',
+  sub:'有名的例子：國王 − 男人 + 女人，算出來的點落在女王附近。',
+  src:'Mikolov 等，Linguistic Regularities in Continuous Space Word Representations，NAACL 2013（2013 年 6 月）；圖是示意',
+  note:'• 模型把每個字變成向量，可以想成空間裡的一個點\n• 方向也有意思：男人到女人的方向，跟國王到女王的方向差不多\n• 所以國王減男人再加女人，會落在女王附近\n• 這是 Mikolov 等人 2013 年的論文，用 RNN 語言模型學出來的詞向量\n• 真正的向量有幾千個數字，例如 Ouro 2.6B 是 2048 個；這張圖只畫兩個'},
+ {cam:R.space, t:{space:1, spB:1}, k:'spB',
+  head:'每繞一圈，<br>就把點往答案推一步。',
+  sub:'「爸爸的爸爸」每一步都是同一個動作：往上一代。同一組層每圈做一樣的事，所以重複用就夠了。',
+  src:S_SA + '；Ouro 第 3、4 頁；圖是示意',
+  note:'• 問題：小明的爸爸的爸爸是誰\n• 第 1 圈：點從小明往上一代，走到爸爸附近\n• 第 2 圈：再往上一代，走到爺爺附近\n• 第 3、4 圈：在爺爺附近再修準一點\n• 每一圈做的是同一個動作，所以同一組層重複用就做得到\n• Saunshi 等人：很多推理題可以用「重複同一個步驟」的方法解，所以 loop 做得到\n• Ouro 的作者：每一圈是一次不寫成字的「想」，把內部的向量修得更好\n• Ouro 也發現：loop 對這種要跳好幾步的推理特別有幫助'},
+ {cam:R.mem, t:{mem:1},
+  head:'但繞圈不會讓模型<br>記得更多知識。',
+  sub:'Ouro 的作者量到：不管有沒有繞圈，每個參數大約只記 2 bits 的知識。',
+  src:S_OU + '，第 3 頁；圖是示意',
+  note:'• 推理題：3 層繞 4 圈，表現接近 12 層\n• 記住的知識：Ouro 的實驗裡，繞圈不會多記，記多少跟著參數量走\n• Ouro 的作者量到，有沒有繞圈，每個參數都大約記 2 bits\n• 所以 loop 幫的是推理，不是記更多東西'},
+ {cam:R.cot, t:{cot:1, cotA:1}, k:'cotA',
+  head:'一般 LLM 想事情：<br>每想一步，就寫成字再讀回來。',
+  sub:'向量要先變成字、接回輸入，才能再進模型。把推理一步一步寫出來，叫 chain-of-thought。',
+  note:'• 前面講過：LLM 每次只猜一個字，猜完接回輸入再跑\n• 所以一般 LLM 想事情，要把每一步寫成字\n• 寫出來的字接回輸入，再從第 1 層讀一次\n• 這就像算數學時，每一步都寫在紙上\n• 這種寫出推理的做法叫 chain-of-thought'},
+ {cam:R.cot, t:{cot:1, cotB:1}, k:'cotB',
+  head:'Loop 想事情：<br>向量先在裡面繞 4 圈，才寫出 1 個字。',
+  sub:'中間的步驟不寫成字，就像心算。Saunshi 等人證明：繞 T 圈，可以做到寫出 T 步推理的效果。',
+  src:S_SA,
+  note:'• Loop 模型的向量繞完一圈，不變成字，直接送回第 1 層\n• 中間的想法一直是向量，不寫成字\n• 這就像心算：步驟都在腦子裡，不寫在紙上\n• 論文證明：繞 T 圈，可以模擬寫出 T 步推理\n• 論文把這叫 latent thoughts'},
+ {cam:R.ouro, t:{ouro:1},
+  head:'14 億參數的 Ouro，<br>追上 30–40 億參數的一般模型。',
+  sub:'Ouro 是 ByteDance 在 2025 年 10 月開源的 loop 模型，作者群有 Yoshua Bengio。',
+  src:S_OU + '，第 2 頁；Hugging Face 模型頁 ByteDance/Ouro-1.4B',
+  note:'• Ouro 是 ByteDance 在 2025 年 10 月開源的 loop 模型，訓練資料 7.7 兆個 token\n• 1.4B 那一版：論文正文寫追上 4B，模型頁寫追上 3B 到 4B，兩邊差不多\n• 2.6B 那一版：論文正文寫追上 8B，模型頁寫追上 3B 到 4B，兩邊不一樣\n• 論文摘要又寫「追上最大 12B 的模型」\n• 作者說：優勢不是記得比較多，是比較會運用知道的東西\n• 作者群有 Yoshua Bengio，2018 年圖靈獎得主之一'},
+ {cam:R.cost, t:{cost:1},
+  head:'記憶體裡放兩樣東西：<br>參數和 KV cache。loop 只省參數。',
+  sub:'跟 12 層的模型比：3 層繞 4 圈，參數只要存 3 層；KV cache 和計算次數一樣多。KV cache 是什麼，下一步講。',
+  src:'依 loop 的做法推得，數字是示意；Ouro 5.4.2 節；手機的例子：Meta MobileLLM，2024',
+  note:'• 跑模型時，記憶體裡要放兩樣東西：參數（模型本身）和 KV cache\n• 參數：一般 12 層放 12 層；3 層繞 4 圈只放 3 層，同一份用 4 次\n• KV cache：每個字經過幾次層就存幾套，兩邊都是 12 次，所以一樣多\n• 計算次數也一樣，都是 12 次\n• Meta 的 MobileLLM 提到：手機晶片裡最快的那塊記憶體約 20 MB，大約只放得下一層\n• 同一層連續用兩次，就不用把參數再搬一次\n• 所以計算次數一樣，時間不一定一樣：Meta 在 iPhone 13 上量，同一層連續算兩次的版本 16.0 ms，真的放一倍層的版本 29.0 ms（前提是連續，見後面的實測頁）\n• Qualcomm 在 GPU 上量，計算量差不多時，延遲低 1.21 倍'},
+ {cam:R.kvq, t:{kvq:1}, k:'kvq',
+  head:'KV cache：前面每個字<br>留下的標籤和內容。',
+  sub:'「他」拿著問題比對前面字的標籤（Key），取走對得上的內容（Value）。這些卡片存起來，下一個字就不用重算，跟瀏覽器快取一樣。',
+  src:'Vaswani 等，Attention Is All You Need（2017 年 6 月）3.2 節：query、key、value；圖是示意',
+  note:'• 模型讀到「他」時，要回頭找「他」指的是誰\n• 前面每個字，在每一層都留兩張卡：Key 寫「我是什麼」，Value 寫「我能提供什麼」\n• 「他」帶著問題（Query），比對每張 Key，對得上的就多注意\n• 再把對得上的那些字的 Value 拿來用\n• 前面的字的卡片不會變，所以存起來，下一個字直接查，這就是 KV cache\n• 不存的話，每生一個字都要把前面所有字從頭重算\n• 所以 KV cache 是用記憶體換算力：多花記憶體，省下重算'},
+ {cam:R.kv, t:{kv:1, kvr:0}, k:'kv1',
+  head:'KV cache 為什麼沒省：<br>每經過一次層，就存一套。',
+  sub:'每個字每經過一次層，就留一套 Key 和 Value。loop 每個字經過 12 次，KV cache 就跟 12 層的模型一樣多。',
+  src:S_OU + '，5.4.2 節；Sebastian Raschka 架構整理；圖是示意',
+  note:'• LLM 生字時，會把前面每個字在每一層算好的結果存起來，叫 KV cache\n• 一般模型本來就是一層一份：12 層的模型，每個字存 12 份\n• 後面的字經過第 k 層時，要回頭看前面每個字「在第 k 層」的樣子\n• Loop 模型每繞一圈，同一層算出來的東西都不一樣，所以每一圈都要各存一份\n• 3 層 × 4 圈＝每個字 12 份，跟 12 層的模型一樣\n• Ouro 論文寫的「4 倍」，是跟參數一樣多的 3 層模型比'},
+ {cam:R.kv, t:{kv:1, kvr:1}, k:'kv2',
+  head:'Ouro 再把 KV cache 也省下來：<br>生字時只留最後一圈。',
+  sub:'讀題目的字，12 份都要留；生出來的字，只留第 4 圈那 3 份。GSM8K 分數幾乎不變，MATH-500 少 2 分。',
+  src:S_OU + '，5.4.2 節',
+  note:'• 為什麼要 4 份：下一個字的第 1 圈，要對照前面每個字的第 1 圈版本；第 2 圈對第 2 圈，以此類推\n• Ouro 的作者試了幾種省 KV cache 的方法\n• 生字時只留最後一圈的 KV cache，這一塊的記憶體省 4 倍\n• GSM8K 從 78.92 分變 78.85 分，MATH-500 從 82.40 分變 80.40 分\n• 只留第 1 圈的話，GSM8K 掉到 18.73 分\n• 讀題目的那一段不能省，省了 GSM8K 掉超過 10 分\n• 作者說：這樣 loop 模型的記憶體，就跟參數一樣多的一般模型差不多'},
+ {cam:R.lf, t:{lamps:1, lit:2, budget:.33, dark:.6},
+  head:'LoopFormer：算力少，<br>就少繞幾圈。',
+  sub:'同一個模型照算力決定繞幾圈。繞得少，結果也還能用。',
+  src:S_LF + '；圖中圈數是示意',
+  note:'• 之前的 loop 模型，圈數在訓練時就固定了\n• 換成別的圈數，表現就垮掉\n• LoopFormer 讓同一個模型可以改圈數\n• 算力少的時候少繞幾圈，結果還是能用'},
+ {cam:R.lf, t:{lamps:1, lit:6, budget:1, dark:.6},
+  head:'每次跑都可以指定繞幾圈，<br>算力多就多繞幾圈。',
+  sub:'使用的人每次跑的時候指定圈數，最多到訓練時設的上限，不用重新訓練。繞越多圈，結果修得越好。',
+  src:S_LF + '；圖中圈數是示意',
+  note:'• LoopFormer 的使用者每次跑的時候，自己指定要繞幾圈\n• 圈數最多到訓練時設的上限\n• 換圈數不用重新訓練\n• 繞越多圈，結果修得越好'},
+ {cam:R.exit, t:{exit:1}, k:'exit',
+  head:'Ouro 的做法：模型自己決定<br>每個字要繞幾圈。',
+  sub:'使用的人只調一個門檻：門檻低，模型早點停、算得少；門檻高，就多繞幾圈。調門檻不用重新訓練。',
+  src:S_OU + '，第 17 頁；Hugging Face 模型頁；Sebastian Raschka 架構整理；圖是示意',
+  note:'• 這是 Ouro 論文寫的做法\n• Ouro 每繞一圈，就問自己：可以停了嗎\n• 簡單的字少繞幾圈，難的字多繞幾圈\n• 使用的人只調一個門檻：門檻低早點停，門檻高多繞幾圈\n• 作者說這個門檻在部署時調，不用重新訓練\n• 公開的模型可以在設定檔改圈數，預設 4 圈\n• 有一篇整理（Sebastian Raschka）說：公開的程式目前每圈都會算，還沒做提前停'},
+ {cam:R.edge, t:{edge:1},
+  head:'已經有研究瞄準<br>手機、手錶這類邊緣裝置。',
+  sub:'只有 Meta 那篇真的在手機上跑過，其他三篇在 GPU 上驗證。目前查到的都是研究論文。',
+  src:'MobileLLM（Meta，ICML 2024）；Depth through Recurrence（Qualcomm，NeurIPS 2026，投影片）；LoopQ（台大、聯發科）；Hyperloop（MIT）',
+  note:'• 手機：Meta 的 MobileLLM 讓每一層連續算兩次，用同一組參數，模型沒變大，準確率再多 0.7%／0.8%\n• Meta 在 iPhone 13 上實測：執行時間只多 2.6%；如果改成真的多放一倍的層，執行時間多 86%\n• 手錶、眼鏡：Qualcomm 的語音辨識，模型從 1.09 億參數縮到 1,420 萬，保留 97.4% 的準確率\n• Qualcomm 的能耗和速度是在 GPU 上量的，不是在手錶上\n• 壓縮：台大和聯發科的 LoopQ，處理 loop 模型壓成 4 位元後掉分的問題，速度在 RTX 5090 上量\n• MIT 的 Hyperloop：參數少一半，表現接近層數一樣的一般模型，壓縮後也還在\n• 四篇都還是研究論文，我沒查到上市產品'},
+ {cam:R.time, t:{time:1},
+  head:'Meta 在 iPhone 13 上實測：<br>同一層連續算兩次，幾乎不多花時間。',
+  sub:'參數放在 DRAM。晶片要算哪一層，要先把那一層的參數讀進 SRAM。同一層連續算兩次，第二次參數還在 SRAM，不用再讀。',
+  src:'Liu 等（Meta），MobileLLM，ICML 2024，表 7：125M 模型、FP16、ExecuTorch、iPhone 13（iOS 17.2.1）、50 次平均',
+  note:'• Meta 拿約 1.25 億參數的小模型，在 iPhone 13 上量執行時間\n• 30 層：15.6 ms\n• 每層連續算兩次，深度變 60 層：16.0 ms，只多 2.6%\n• 真的放 60 層、參數不共用：29.0 ms，多 86%\n• 論文的解釋：晶片裡的快速記憶體約 20 MB，只放得下一層；同一層連續算兩次，參數不用從主記憶體再搬一次\n• 所以時間跟著「搬幾次」走：30、30、60 次（這是我照論文的說法推的）\n• 前提是「連續」：像 Ouro 整疊繞一圈才回來，手機放不下整疊，每圈都要重搬，就省不到\n• Meta 論文也說，整疊重複的準確率最好，但因為這個限制，他們選了連續重複\n• Qualcomm 在 GPU 上也量到：計算量差不多時，延遲低 1.21 倍'},
+ {cam:R.reads, t:{reads:1}, k:'reads',
+  head:'要讀幾次，看那一層<br>還在不在 SRAM 裡。',
+  sub:'SRAM 通常只放得下一層，讀進新的一層就會蓋掉舊的。整疊繞圈每回到第 1 層都要重讀；連續重複，或 SRAM 放得下整疊，就只要讀 3 次。',
+  src:'SRAM 約 20 MB、通常只放得下一層：MobileLLM 2.3 節；讀取次數是推估，圖是示意',
+  note:'• DRAM 是手機的主記憶體，好幾 GB，參數全放在這裡，讀取慢\n• SRAM 是晶片裡的記憶體，約 20 MB，通常只放得下一層，讀取快\n• 晶片要算某一層，那一層的參數必須在 SRAM 裡；不在，就要從 DRAM 讀\n• 第一排：整疊繞圈、SRAM 放 1 層，每回到第 1 層它都被蓋掉了，6 步讀 6 次\n• 第二排：SRAM 放得下 3 層，第二圈參數都還在，只讀 3 次\n• 第三排：同一層連續算兩次，算完才換下一層，只讀 3 次\n• 每排左邊的 SRAM 方格：格數＝放得下幾層，數字＝現在放著哪一層；粉紅是這一步剛讀進來，綠色是本來就在\n• 讀幾次是我照 Meta 論文的說法推的，論文沒有直接量'},
+ {cam:R.title, t:{title:1}, statement:1,
+  head:'小模型多繞幾圈，<br><span class="hot">推理追上大模型。</span>',
+  sub:'Saunshi（2025）、Ouro（2025）的結果。已經有研究瞄準手機、手錶這類記憶體小的裝置，Meta 在 iPhone 上實測過。',
+  note:'• 向量不變成字，直接送回去再算，很多推理題的表現接近更深的模型\n• Ouro 14 億參數，追上 30 到 40 億參數的一般模型\n• 省的是存參數的記憶體，計算次數沒有少，也不會多記知識\n• 圈數可以照算力調整\n• 已經有研究瞄準手機、手錶這類裝置，其中 Meta 在 iPhone 13 上實測過'},
+];
+
+/* ---------- world helpers ---------- */
+const T = (x, y, s, cls, txt, a = '') => `<text x="${x}" y="${y}" font-size="${s}" class="${cls}" ${a}>${txt}</text>`;
+const MID = 'text-anchor="middle"';
+const at = (dx, dy, s) => `<g transform="translate(${dx} ${dy})">${s}</g>`;
+const person = (x, y, size, c = INK) => `<g transform="translate(${x} ${y}) scale(${size / 24})" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"/></g>`;
+function sheet(x, y, w, h, n) {
+  let s = `<rect x="${x + 16}" y="${y + 16}" width="${w}" height="${h}" fill="url(#dotBs)" opacity=".3"/><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${SHEET}" stroke="${INK}" stroke-opacity=".18" stroke-width="3"/>`;
+  for (let i = 0; i < n; i++) s += `<rect x="${x + 34}" y="${y + 44 + i * (h - 80) / n}" width="${(w - 68) * (i % 3 === 2 ? .6 : 1)}" height="12" rx="5" fill="${INK}" opacity=".15"/>`;
+  return s;
+}
+const mark = (x, y, w, c) => `<path d="M${x + 10} ${y}H${x + w}L${x + w - 10} ${y + 34}H${x}Z" fill="${c}" opacity=".6" style="mix-blend-mode:multiply"/>`;
+// a vector drawn as a strip of 8 cells; cell shades change as it passes each layer
+const strip = id => { let s = `<g id="${id}"><rect x="-112" y="-26" width="224" height="52" rx="8" fill="${SHEET}" stroke="${INK}" stroke-width="4"/>`;
+  for (let i = 0; i < 8; i++) s += `<rect class="sc" x="${-104 + i * 26}" y="-18" width="22" height="36" rx="3" fill="${PINK}"/>`;
+  return s + '</g>'; };
+// a row of 12 cells counting how many layers the vector has passed
+const meter = (id, x, y) => { let s = `<g id="${id}">`; for (let j = 0; j < 12; j++) s += `<rect x="${x + j * 42}" y="${y}" width="34" height="34" rx="5" fill="${MIST}"/>`; return s + '</g>'; };
+const chip = (id, x, y, w, txt, fill, tid) => `<g id="${id}"><rect x="${x - w / 2}" y="${y - 45}" width="${w}" height="90" rx="16" fill="${fill}"/>`
+  + T(x, y + 19, 54, 'cjk', txt, `${tid ? `id="${tid}" ` : ''}${MID} font-weight="900" fill="${INK}"`) + '</g>';
+
+/* ---------- world: title (col 1, row 1) ---------- */
+function buildTitle() {
+  return '<g id="gTitle">' + T(240, 320, 46, 'mono', 'looped transformer', `fill="${MUTED}"`)
+    + `<circle cx="1500" cy="1270" r="350" fill="url(#dotB)" mask="url(#fade)" opacity=".45"/>`
+    + `<circle id="tRing" cx="1500" cy="1270" r="250" fill="none" stroke="${PINK}" stroke-width="12" stroke-dasharray="34 22" stroke-linecap="round"/>`
+    + `<path d="M1552 1020L1504 994V1046Z" fill="${PINK}"/><circle id="tDot" r="30" cx="1500" cy="1020" fill="${BLUE}" stroke="${SHEET}" stroke-width="8"/>`
+    + T(240, 1300, 68, 'hand', '同一段層，反覆跑幾次', `fill="${INK}"`) + '</g>';
+}
+
+/* ---------- world: phone keyboard guessing the next word (col 2, row 1) ---------- */
+const LLM_SEQ = [['今天天氣', ['很', '不', '真']], ['今天天氣很', ['好', '熱', '冷']], ['今天天氣很好', ['，', '。', '啊']]];
+function buildLLM() {
+  let s = '<g id="gLLM">'
+    + `<rect x="2616" y="276" width="650" height="1100" rx="78" fill="url(#dotBs)" opacity=".3"/><rect x="2600" y="260" width="650" height="1100" rx="78" fill="${INK}"/>`
+    + `<rect x="2630" y="290" width="590" height="1040" rx="56" fill="${SHEET}"/><rect x="2865" y="306" width="120" height="22" rx="11" fill="${INK}"/>`
+    + `<rect x="2660" y="420" width="530" height="130" rx="24" fill="${MIST}"/>` + T(2690, 507, 64, 'cjk', '', `id="llmText" font-weight="900" fill="${INK}"`)
+    + `<rect id="llmCaret" x="2690" y="452" width="6" height="72" fill="${PINK}"/>`
+    + `<path id="llmArr" d="M2745 985C2745 800 2700 700 2722 580" fill="none" stroke="${PINK}" stroke-width="7" stroke-dasharray="16 12" stroke-linecap="round" marker-end="url(#ah)"/>`
+    + `<line x1="2650" x2="3200" y1="980" y2="980" stroke="${INK}" stroke-opacity=".12" stroke-width="3"/>`;
+  for (let i = 0; i < 3; i++) s += `<rect id="llmC${i}" x="${2662 + i * 180}" y="1000" width="166" height="96" rx="18" fill="${i ? MIST : PINK}"/>` + T(2745 + i * 180, 1066, 54, 'cjk', '', `id="llmS${i}" ${MID} font-weight="900" fill="${INK}"`);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < (r === 1 ? 7 : 8); c++) s += `<rect x="${2668 + c * 67 + (r === 1 ? 34 : 0)}" y="${1130 + r * 62}" width="54" height="50" rx="9" fill="${INK}" opacity=".09"/>`;
+  s += T(2925, 1500, 56, 'cjk', 'LLM 生字：一直猜下一個字', `${MID} font-weight="900" fill="${INK}"`) + T(2925, 1572, 42, 'cjk', '手機輸入法的選字建議，也是在猜', `${MID} fill="${MUTED}"`);
+  return s + '</g>';
+}
+
+/* ---------- world: layer stacks (col 3, row 1) ---------- */
+const LY = i => 1240 - (i + 1) * 62 - i * 12, RY = i => 950 - (i + 1) * 70 - i * 14;
+const CYC = 'M5290 968V640Q5290 600 5330 600H5610Q5650 600 5650 640V1010Q5650 1050 5610 1050H5330Q5290 1050 5290 1010V968';
+function buildStacks() {
+  let s = '<g id="gStackL">';
+  for (let i = 0; i < 12; i++) { const y = LY(i);
+    s += `<rect x="4136" y="${y + 12}" width="540" height="62" fill="url(#dotBs)" opacity=".28"/><rect x="4120" y="${y}" width="540" height="62" rx="6" fill="${BLUE}"/>`;
+    if (i % 2) s += `<rect x="4120" y="${y}" width="540" height="62" rx="6" fill="url(#dotP)" opacity=".35" style="mix-blend-mode:multiply"/>`;
+    s += T(4390, y + 44, 36, 'mono', i + 1, `${MID} font-weight="600" fill="${SHEET}"`); }
+  s += `<rect x="4220" y="1266" width="340" height="84" rx="18" fill="${MIST}"/>` + T(4390, 1324, 46, 'cjk', '今天天氣很', `${MID} font-weight="900" fill="${INK}"`);
+  s += `<g id="outL"><rect x="4330" y="220" width="120" height="104" rx="20" fill="${PINK}"/>` + T(4390, 295, 64, 'cjk', '好', `${MID} font-weight="900" fill="${INK}"`) + '</g>';
+  s += T(4580, 1322, 40, 'hand', '變成向量', `fill="${PINKI}"`) + T(4310, 290, 40, 'hand', '向量變回字', `text-anchor="end" fill="${PINKI}"`);
+  s += T(4390, 1450, 54, 'disp', '一般的 transformer', `${MID} font-weight="700" fill="${INK}"`) + T(4390, 1522, 44, 'cjk', '12 層，每層參數不同', `${MID} fill="${MUTED}"`);
+  s += meter('mL', 4142, 1568) + T(4652, 1598, 40, 'cjk', '經過 12 層', `id="mLt" font-weight="700" fill="${BLUE}"`) + strip('tokL') + '</g><g id="gStackR">';
+  for (let i = 0; i < 3; i++) { const y = RY(i);
+    s += `<rect x="5056" y="${y + 14}" width="500" height="70" fill="url(#dotT)" opacity=".3"/><rect x="5040" y="${y}" width="500" height="70" rx="6" fill="${BLUE}"/>` + T(5290, y + 49, 40, 'mono', i + 1, `${MID} font-weight="600" fill="${SHEET}"`); }
+  s += `<path id="loopR" d="M5290 705V640Q5290 600 5330 600H5610Q5650 600 5650 640V1010Q5650 1050 5610 1050H5330Q5290 1050 5290 1010V968" fill="none" stroke="${TEAL}" stroke-width="9" stroke-dasharray="24 16" stroke-linecap="round" marker-end="url(#ahT)"/>`;
+  s += `<path id="cycR" d="${CYC}" fill="none" stroke="none"/>`;
+  s += T(5470, 565, 96, 'disp', '×4', `${MID} font-weight="800" fill="${TEAL}"`) + T(5470, 1140, 46, 'cjk', '第 1 圈', `id="cntR" ${MID} font-weight="700" fill="${TEAL}"`);
+  s += T(5470, 1215, 40, 'hand', '向量直接送回第 1 層', `${MID} fill="${TEAL}"`);
+  s += T(5290, 1450, 54, 'disp', 'Loop transformer', `${MID} font-weight="700" fill="${INK}"`) + T(5290, 1522, 44, 'cjk', '3 層，向量繞 4 圈', `${MID} fill="${MUTED}"`);
+  s += meter('mR', 5042, 1568) + T(5552, 1598, 40, 'cjk', '經過 12 層', `id="mRt" font-weight="700" fill="${TEAL}"`);
+  s += `<g id="outR"><path d="M5285 640Q5262 575 5215 552" fill="none" stroke="${PINK}" stroke-width="6" stroke-linecap="round" marker-end="url(#ah)"/><rect x="5090" y="500" width="110" height="90" rx="16" fill="${PINK}"/>`
+    + T(5145, 563, 54, 'cjk', '好', `${MID} font-weight="900" fill="${INK}"`) + '</g>' + strip('tokR') + '</g>';
+  s += '<g id="gApprox">' + T(4850, 960, 230, 'disp', '≈', `${MID} font-weight="800" fill="${PINK}"`)
+    + T(4859, 967, 230, 'disp', '≈', `${MID} font-weight="800" fill="${BLUE}" style="mix-blend-mode:multiply"`)
+    + T(4850, 1070, 46, 'hand', '推理題表現接近', `${MID} fill="${TEAL}"`) + '</g>';
+  return s;
+}
+
+/* ---------- world: one reader, three passes (drawn at col 2, moved to col 4, row 1) ---------- */
+function buildAna() {
+  const C = [PINK, BLUE, TEAL]; let s = '<g id="gAna">';
+  for (let i = 0; i < 3; i++) { const y0 = 330 + i * 390;
+    s += person(2150, y0 + 60, 150) + sheet(2360, y0, 230, 300, 6) + mark(2380, y0 + 44 + (i + 1) * 220 / 6 - 11, 190, C[i]); }
+  s += `<path d="M2840 330V1440" stroke="${INK}" stroke-opacity=".22" stroke-width="4" stroke-dasharray="4 16" stroke-linecap="round"/>`;
+  s += `<ellipse id="anaRing" cx="3290" cy="830" rx="420" ry="360" fill="none" stroke="${PINK}" stroke-width="9" stroke-dasharray="26 18" stroke-linecap="round"/><path d="M3338 470L3290 446V494Z" fill="${PINK}"/>`;
+  s += person(2955, 760, 220) + sheet(3260, 600, 330, 440, 8);
+  [1, 3, 5].forEach((ln, i) => { s += `<g id="anaM${i}">${mark(3282, 600 + 44 + ln * 45 - 11, 290, C[i])}</g>`; });
+  s += T(3660, 500, 110, 'disp', '×3', `${MID} font-weight="800" fill="${PINK}"`);
+  s += T(2470, 1570, 56, 'cjk', '加層數：3 個人各看 1 遍', `${MID} font-weight="900" fill="${INK}"`) + T(3290, 1570, 56, 'cjk', 'loop：1 個人看 3 遍', `${MID} font-weight="900" fill="${INK}"`);
+  return at(3900, 0, s + '</g>');
+}
+
+/* ---------- world: paper vs mental arithmetic (drawn at row 1, moved to col 4, row 2) ---------- */
+// outer loop: top vector -> word -> appended to the input; inner loop: vector straight back to layer 1
+const CX = 6830, SLOT = [6830, 6950, 7070], W3 = ['好', '適', '合'];
+const OUTP = sx => `M${CX} 560V380Q${CX} 330 ${CX - 50} 330H6200Q6150 330 6150 380V1300Q6150 1350 6200 1350H${sx}V1225`;
+const CYC2 = `M${CX} 968V700Q${CX} 670 ${CX + 30} 670H7120Q7160 670 7160 710V1000Q7160 1040 7120 1040H${CX + 30}Q${CX} 1040 ${CX} 1000V968`;
+function buildCot() {
+  let s = '<g id="gCot">';
+  for (let i = 0; i < 3; i++) { const y = 900 - i * 76;
+    s += `<rect x="${CX - 174}" y="${y + 14}" width="380" height="64" fill="url(#dotBs)" opacity=".28"/><rect x="${CX - 190}" y="${y}" width="380" height="64" rx="6" fill="${BLUE}"/>` + T(CX, y + 46, 38, 'mono', i + 1, `${MID} font-weight="600" fill="${SHEET}"`); }
+  s += chip('cotBase', 6600, 1225, 320, '今天天氣很', MIST) + SLOT.map((x, i) => chip('cotW' + i, x, 1225, 110, W3[i], PINK)).join('');
+  s += `<g id="gCotA"><path d="${OUTP(SLOT[1])}" fill="none" stroke="${PINK}" stroke-width="8" stroke-dasharray="18 12" stroke-linecap="round" marker-end="url(#ah)"/>`
+    + T(6200, 290, 46, 'hand', '外圈：變成字，再讀回來', `fill="${PINKI}"`)
+    + T(6100, 840, 46, 'hand', '寫在紙上', `${MID} fill="${PINKI}" transform="rotate(-90 6100 840)"`) + '</g>';
+  s += `<g id="gCotB"><path d="${CYC2.replace(`M${CX} 968V700`, `M${CX} 745V700`)}" fill="none" stroke="${TEAL}" stroke-width="9" stroke-dasharray="24 16" stroke-linecap="round" marker-end="url(#ahT)"/>`
+    + T(7190, 640, 46, 'hand', '內圈：向量直接再算', `fill="${TEAL}"`) + T(7200, 880, 46, 'cjk', '', `id="cotN" font-weight="700" fill="${TEAL}"`)
+    + T(7200, 960, 46, 'hand', '心算', `fill="${TEAL}"`) + '</g>';
+  s += SLOT.map((x, i) => `<path id="cotP${i}" d="${OUTP(x)}" fill="none" stroke="none"/>`).join('') + `<path id="cycC" d="${CYC2}" fill="none" stroke="none"/>`;
+  s += chip('cotTop', CX, 600, 110, '好', PINK, 'cotTopT') + chip('cotMove', CX, 600, 110, '好', PINK, 'cotMoveT') + strip('cotStrip');
+  return at(0, 2150, s + '</g>');
+}
+
+/* ---------- world: reasoning vs stored knowledge (col 4, row 3) ---------- */
+const MB = 5650, MH = 860;
+const MG = [{cx:6520, lab:'推理題的表現', v:[1, .96]}, {cx:7240, lab:'記住的知識', v:[1, .25]}];
+function buildMem() {
+  let s = `<g id="gMem"><rect x="6080" y="4520" width="44" height="44" fill="${BLUE}"/>` + T(6145, 4558, 46, 'cjk', '一般 transformer：12 層', `font-weight="700" fill="${INK}"`)
+    + `<rect x="6080" y="4592" width="44" height="44" fill="${TEAL}"/>` + T(6145, 4630, 46, 'cjk', 'Loop：3 層繞 4 圈', `font-weight="700" fill="${INK}"`)
+    + T(7600, 4558, 50, 'hand', '示意', `text-anchor="end" fill="${PINKI}"`)
+    + `<line x1="6080" x2="7600" y1="${MB}" y2="${MB}" stroke="${INK}" stroke-width="4"/>`;
+  MG.forEach((g, gi) => { g.v.forEach((v, j) => { s += `<rect id="mb${gi}${j}" x="${g.cx + (j ? 110 : -110) - 95}" width="190" fill="${j ? TEAL : BLUE}"/>`; });
+    s += T(g.cx, MB + 72, 50, 'cjk', g.lab, `${MID} font-weight="900" fill="${INK}"`); });
+  s += T(6520, 4740, 120, 'disp', '≈', `id="memEq" ${MID} font-weight="800" fill="${PINK}"`)
+    + T(7350, MB - .25 * MH - 40, 46, 'hand', '跟著參數走', `id="memNote" ${MID} fill="${TEAL}"`);
+  return s + '</g>';
+}
+
+/* ---------- world: what a KV cache is (col 5, row 1) ---------- */
+// earlier words leave a Key card (label) and a Value card (content); "他" asks a query, matches keys, takes values
+const QT = [['小明', 150, 1], ['把', 100, 0], ['蘋果', 150, 0], ['給了', 150, 0], ['小華', 150, 1], ['，', 100, 0]];
+const QX = []; { let x = 8010; QT.forEach(([, w]) => { QX.push(x); x += w + 20; }); }
+const HX = QX[5] + 100 + 20 + 60; // centre of 他
+const qc = i => QX[i] + QT[i][1] / 2;
+function buildKVQ() {
+  let s = '<g id="gKVQ">'
+    + `<rect x="8010" y="300" width="90" height="56" rx="10" fill="${SHEET}" stroke="${BLUE}" stroke-width="5"/>` + T(8125, 345, 46, 'cjk', 'Key：標籤，我是什麼', `font-weight="700" fill="${INK}"`)
+    + `<rect x="8010" y="390" width="90" height="56" rx="10" fill="${TEAL}" fill-opacity=".85"/>` + T(8125, 435, 46, 'cjk', 'Value：內容', `font-weight="700" fill="${INK}"`);
+  QT.forEach(([w, wd, isP], i) => { const x = QX[i], cx = qc(i);
+    s += `<path id="qa${i}" d="M${HX} 1105C${HX} 740 ${cx} 740 ${cx} 835" fill="none" stroke="${PINK}" stroke-width="${isP ? 7 : 4}" stroke-dasharray="14 10" stroke-linecap="round" marker-end="url(#ah)"/>`;
+    s += `<g id="kq${i}"><rect id="kk${i}" x="${x + 5}" y="840" width="${wd - 10}" height="70" rx="10" fill="${SHEET}" stroke="${BLUE}" stroke-width="5"/>`
+      + (isP ? person(cx - 22, 852, 44, BLUE) : `<circle cx="${x + 24}" cy="875" r="7" fill="none" stroke="${BLUE}" stroke-width="4"/>`)
+      + `<rect x="${x + 5}" y="930" width="${wd - 10}" height="70" rx="10" fill="${TEAL}" fill-opacity=".85"/></g>`
+      + chip('qt' + i, cx, 1155, wd, w, MIST); });
+  s += chip('qHe', HX, 1155, 120, '他', PINK)
+    + `<g id="qBub"><rect x="${HX - 170}" y="600" width="340" height="90" rx="20" fill="${MIST}"/>` + T(HX, 660, 46, 'cjk', '我指的是誰？', `${MID} font-weight="900" fill="${INK}"`) + '</g>'
+    + `<path id="qvp" d="M${qc(4)} 1000Q${(qc(4) + HX) / 2} 1090 ${HX} 1110" fill="none" stroke="none"/><circle id="qDot" r="22" fill="${TEAL}" stroke="${SHEET}" stroke-width="6"/>`
+    + `<g id="qBox"><rect x="7995" y="818" width="${QX[5] + 115 - 7995}" height="200" rx="18" fill="none" stroke="${PINK}" stroke-width="6" stroke-dasharray="18 12"/>`
+    + T(8010, 1320, 50, 'cjk', '前面字的卡片存起來，就是 KV cache', `font-weight="900" fill="${PINKI}"`) + '</g>';
+  return s + '</g>';
+}
+
+/* ---------- world: execution time measured on an iPhone 13 (col 5, row 3) ---------- */
+// MobileLLM table 7: [label, sub-label, ms, colour, change vs 30 layers]
+const TM = [['30 層', '', 15.6, BLUE, '', 30], ['每層連續算兩次', '深度 60 層', 16.0, TEAL, '+2.6%', 30], ['60 層', '參數不共用', 29.0, PINK, '+86%', 60]];
+const TX = 8600, TS = 800 / 29, TY = i => 4800 + i * 270;
+function buildTime() {
+  let s = '<g id="gTime">' + `<rect x="8010" y="4520" width="62" height="108" rx="14" fill="none" stroke="${INK}" stroke-width="7"/><path d="M8030 4536h22" stroke="${INK}" stroke-width="6" stroke-linecap="round"/>`
+    + T(8100, 4580, 52, 'cjk', 'Meta 在 iPhone 13 上實測', `font-weight="900" fill="${INK}"`) + T(8100, 4640, 42, 'cjk', '執行時間（50 次平均）', `fill="${MUTED}"`)
+    + `<line x1="${TX}" x2="${TX}" y1="4760" y2="5520" stroke="${INK}" stroke-width="4"/>`;
+  TM.forEach(([a, b, v, c, d, mv], i) => { const y = TY(i);
+    s += T(TX - 30, y + (b ? 50 : 70), 50, 'cjk', a, `text-anchor="end" font-weight="900" fill="${INK}"`) + (b ? T(TX - 30, y + 104, 40, 'cjk', b, `text-anchor="end" fill="${MUTED}"`) : '')
+      + `<rect id="tb${i}" x="${TX}" y="${y}" width="1" height="110" fill="${c}"/>`
+      + T(TX, y + 74, 56, 'disp', `${v.toFixed(1)} ms`, `id="tv${i}" font-weight="800" fill="${INK}"`)
+      + (d ? T(TX, y + 150, 44, 'hand', d, `id="tp${i}" fill="${i === 2 ? PINKI : TEAL}"`) : ''); });
+  return s + '</g>';
+}
+
+/* ---------- world: how many DRAM -> SRAM reads each order needs (col 6, row 3) ---------- */
+// six steps each: which layer is computed, and whether its parameters must be read from DRAM first
+const RO = [{a:'整疊繞圈', cap:1, seq:[1, 2, 3, 1, 2, 3], load:[1, 1, 1, 1, 1, 1]},
+            {a:'整疊繞圈', cap:3, seq:[1, 2, 3, 1, 2, 3], load:[1, 1, 1, 0, 0, 0]},
+            {a:'連續重複', cap:1, seq:[1, 1, 2, 2, 3, 3], load:[1, 0, 1, 0, 1, 0]}];
+const RSW = 64, RSG = 10; // SRAM slot width and gap
+const RDX = i => 10330 + i * 130, RDY = r => 4860 + r * 360;
+function buildReads() {
+  let s = '<g id="gReads">'
+    + `<rect x="9930" y="4500" width="380" height="110" rx="14" fill="${MIST}"/>` + T(10120, 4570, 44, 'cjk', 'DRAM 主記憶體', `${MID} font-weight="900" fill="${INK}"`)
+    + `<rect x="10700" y="4500" width="380" height="110" rx="14" fill="${TEAL}" fill-opacity=".22" stroke="${TEAL}" stroke-width="4"/>` + T(10890, 4570, 44, 'cjk', 'SRAM 晶片內', `${MID} font-weight="900" fill="${INK}"`)
+    + `<line x1="10330" y1="4555" x2="10670" y2="4555" stroke="${PINK}" stroke-width="8" stroke-linecap="round" marker-end="url(#ah)"/>`
+    + `<rect x="10460" y="4486" width="70" height="52" rx="12" fill="${PINK}"/>` + T(10495, 4527, 40, 'cjk', '讀', `${MID} font-weight="900" fill="${INK}"`);
+  RO.forEach((row, r) => { const y = RDY(r);
+    // this row's SRAM: one slot per layer it can hold, showing which layer's parameters sit there right now
+    const bw = row.cap * RSW + (row.cap - 1) * RSG + 20, bx = 10290 - bw;
+    s += T(10290, y + 40, 48, 'cjk', row.a, `text-anchor="end" font-weight="900" fill="${INK}"`)
+      + `<rect x="${bx}" y="${y + 60}" width="${bw}" height="72" rx="12" fill="${TEAL}" fill-opacity=".12" stroke="${TEAL}" stroke-width="4"/>`
+      + T(bx - 14, y + 110, 40, 'mono', 'SRAM', `text-anchor="end" font-weight="600" fill="${TEAL}"`);
+    for (let j = 0; j < row.cap; j++) { const sx = bx + 10 + j * (RSW + RSG);
+      s += `<rect id="rs${r}_${j}" x="${sx}" y="${y + 70}" width="${RSW}" height="52" rx="8" fill="${SHEET}" stroke="${TEAL}" stroke-width="3"/>`
+        + T(sx + RSW / 2, y + 110, 40, 'disp', '', `id="rst${r}_${j}" ${MID} font-weight="800" fill="${INK}"`); }
+    row.seq.forEach((L, i) => { const x = RDX(i), ld = row.load[i];
+      s += `<g id="rc${r}_${i}">` + (ld ? `<rect x="${x + 20}" y="${y - 62}" width="70" height="52" rx="12" fill="${PINK}"/>` + T(x + 55, y - 21, 40, 'cjk', '讀', `${MID} font-weight="900" fill="${INK}"`) : '')
+        + `<rect x="${x}" y="${y}" width="110" height="110" rx="14" fill="${ld ? SHEET : TEAL}" ${ld ? `stroke="${PINK}" stroke-width="6"` : 'fill-opacity=".85"'}/>`
+        + T(x + 55, y + 76, 60, 'disp', L, `${MID} font-weight="800" fill="${ld ? INK : SHEET}"`) + '</g>'; });
+    s += T(11140, y + 76, 56, 'cjk', '', `id="rn${r}" font-weight="900" fill="${INK}"`); });
+  return s + '</g>';
+}
+
+/* ---------- world: meaning as positions in space (col 5, row 2) ---------- */
+const SPA = {男人:[8300, 3400], 女人:[8700, 3150], 國王:[8600, 2850], 女王:[9000, 2600]};
+const SPB = {小明:[8250, 3450], 爸爸:[8700, 3000], 爺爺:[9150, 2550]};
+// where the vector lands after each loop: two "one generation up" hops, then two small corrections
+const HOPS = [[8250, 3450], [8682, 3018], [9114, 2586], [9134, 2566], [9150, 2550]];
+const spPt = (n, [x, y], c = INK) => `<circle cx="${x}" cy="${y}" r="22" fill="${c}"/>` + T(x + 40, y + 18, 52, 'cjk', n, `font-weight="900" fill="${c}"`);
+function arrow(id, a, b, c, m, dash = '') {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy), ux = dx / L, uy = dy / L;
+  return `<line id="${id}" x1="${(a[0] + ux * 32).toFixed(1)}" y1="${(a[1] + uy * 32).toFixed(1)}" x2="${(b[0] - ux * 44).toFixed(1)}" y2="${(b[1] - uy * 44).toFixed(1)}" stroke="${c}" stroke-width="8" stroke-linecap="round" ${dash ? `stroke-dasharray="${dash}"` : ''} marker-end="url(#${m})"/>`;
+}
+function buildSpace() {
+  let s = `<g id="gSpace"><rect x="7990" y="2380" width="1580" height="1330" rx="24" fill="${SHEET}" stroke="${INK}" stroke-opacity=".12" stroke-width="3"/><rect x="7990" y="2380" width="1580" height="1330" rx="24" fill="url(#dotBs)" opacity=".12"/>`;
+  [[8150, 2760], [9380, 3330], [8520, 3600], [9420, 2900], [8900, 3500], [8380, 2560]].forEach(([x, y]) => { s += `<circle cx="${x}" cy="${y}" r="14" fill="${INK}" opacity=".18"/>`; });
+  s += '<g id="gSpA">' + arrow('spA0', SPA.男人, SPA.女人, PINK, 'ah') + arrow('spA1', SPA.國王, SPA.女王, PINK, 'ah')
+    + Object.entries(SPA).map(([n, p]) => spPt(n, p)).join('')
+    + T(8930, 3060, 48, 'hand', '同一個方向', `id="spAl" fill="${PINKI}"`)
+    + `<g id="spAc"><circle cx="8978" cy="2632" r="46" fill="none" stroke="${PINK}" stroke-width="7" stroke-dasharray="14 10"/>` + T(9040, 2730, 44, 'hand', '國王 − 男人 + 女人', `fill="${PINKI}"`) + '</g></g>';
+  s += '<g id="gSpB">' + chip('spQ', 8340, 2470, 640, '小明的爸爸的爸爸是誰？', MIST)
+    + arrow('spB0', SPB.小明, SPB.爸爸, TEAL, 'ahT') + arrow('spB1', SPB.爸爸, SPB.爺爺, TEAL, 'ahT')
+    + T(8520, 3290, 46, 'hand', '往上一代', `fill="${TEAL}"`) + T(8970, 2840, 46, 'hand', '往上一代', `fill="${TEAL}"`)
+    + Object.entries(SPB).map(([n, p]) => spPt(n, p)).join('')
+    + `<circle id="spDot" r="30" cx="${HOPS[0][0]}" cy="${HOPS[0][1]}" fill="${PINK}" stroke="${SHEET}" stroke-width="8"/>`
+    + T(9500, 3640, 52, 'cjk', '', `id="spN" text-anchor="end" font-weight="900" fill="${TEAL}"`) + '</g>';
+  return s + '</g>';
+}
+
+/* ---------- world: Ouro vs plain models of 2-3x the size (drawn at col 4, moved to col 3, row 2) ---------- */
+const OURO = [['Ouro 1.4B', '14 億個參數', 1.4, 6420, 1], ['一般模型', '30–40 億個參數', 4, 7000, 0]];
+const OB = 3500, OS = 220, OW = 320;
+function buildOuro() {
+  let s = `<g id="gOuro"><line x1="6100" x2="7360" y1="${OB}" y2="${OB}" stroke="${INK}" stroke-width="4"/>`;
+  OURO.forEach(([n, p, , cx, loop], i) => { const x = cx - OW / 2;
+    s += loop
+      ? `<g id="ob${i}"><rect class="sh" x="${x + 16}" width="${OW}" fill="url(#dotT)" opacity=".4"/><rect class="fr" x="${x}" width="${OW}" fill="${TEAL}"/></g>`
+      : `<g id="ob${i}"><rect class="fr" x="${x}" width="${OW}" fill="url(#dotP)" stroke="${PINK}" stroke-width="6" stroke-dasharray="20 12"/></g>`;
+    s += T(cx, OB + 70, 50, 'cjk', n, `${MID} font-weight="900" fill="${INK}"`) + T(cx, OB + 128, 42, 'cjk', p, `${MID} fill="${MUTED}"`); });
+  // the plain-model bar spans 3B-4B: mark where 3B is
+  s += `<line id="o3b" x1="${7000 - OW / 2 - 30}" x2="${7000 + OW / 2 + 30}" y1="${OB - 3 * OS}" y2="${OB - 3 * OS}" stroke="${INK}" stroke-width="5" stroke-dasharray="14 10"/>`
+    + T(7000 + OW / 2 + 44, OB - 3 * OS + 14, 40, 'disp', '30 億', `id="o3t" fill="${MUTED}"`);
+  s += T(6700, 2560, 56, 'hand', '表現差不多', `id="oN0" ${MID} fill="${TEAL}"`);
+  return at(-1950, 0, s + '</g>');
+}
+
+/* ---------- world: memory vs compute (col 2, row 2) ---------- */
+const CB = 3440, CU = 64;
+const CG = [{cx:2420, lab:'要存的參數', v:[12, 3], u:'層'}, {cx:2920, lab:'要存的 KV cache', v:[12, 12], u:'套'}, {cx:3420, lab:'計算次數', v:[12, 12], u:'次'}];
+function buildCost() {
+  let s = `<g id="gCost"><rect x="2140" y="2432" width="44" height="44" fill="${BLUE}"/>` + T(2205, 2470, 46, 'cjk', '一般 transformer：12 層', `font-weight="700" fill="${INK}"`)
+    + `<rect x="2140" y="2504" width="44" height="44" fill="${TEAL}"/>` + T(2205, 2542, 46, 'cjk', 'Loop transformer：3 層繞 4 圈', `font-weight="700" fill="${INK}"`)
+    + T(3700, 2470, 50, 'hand', '數字是示意', `text-anchor="end" fill="${PINKI}"`)
+    + `<line x1="2150" x2="3700" y1="${CB}" y2="${CB}" stroke="${INK}" stroke-width="4"/>`;
+  CG.forEach((g, gi) => {
+    g.v.forEach((v, j) => { const x = g.cx + (j ? 105 : -105) - 95;
+      s += `<rect id="cb${gi}${j}" x="${x}" width="190" fill="${j ? TEAL : BLUE}"/>` + T(x + 95, CB, 58, 'disp', `${v} ${g.u}`, `id="cv${gi}${j}" ${MID} font-weight="800" fill="${INK}"`); });
+    s += T(g.cx, CB + 72, 50, 'cjk', g.lab, `${MID} font-weight="900" fill="${INK}"`); });
+  return s + '</g>';
+}
+
+/* ---------- world: the KV-cache table, one cell per word per layer pass (col 1, row 2) ---------- */
+// columns = words (first 3 = the question, last 3 = generated); loop grid rows = 4 loops x 3 layers; plain grid = 3 layers
+const KW = ['今天', '天氣', '很', '好', '適', '合'], KP = 3, KX = c => 620 + c * 110 + (c >= KP ? 24 : 0), KLY = r => 2440 + r * 46 + Math.floor(r / 3) * 12;
+function buildKV() {
+  let s = '<g id="gKV">';
+  KW.forEach((w, c) => {
+    s += `<g id="kvc${c}">`;
+    for (let r = 0; r < 12; r++) s += `<rect id="kvl${c}_${r}" x="${KX(c)}" y="${KLY(r)}" width="100" height="40" rx="5" fill="${TEAL}" fill-opacity="${[.3, .5, .75, 1][Math.floor(r / 3)]}"/>`;
+    s += T(KX(c) + 50, 3085, 44, 'cjk', w, `${MID} font-weight="900" fill="${INK}"`);
+    for (let r = 0; r < 12; r++) s += `<rect x="${KX(c)}" y="${3125 + r * 46}" width="100" height="40" rx="5" fill="${BLUE}"/>`;
+    s += '</g>'; });
+  s += T(1320, 2425, 40, 'hand', '第幾圈', `fill="${TEAL}"`)
+    + [0, 1, 2, 3].map(g => T(1345, KLY(g * 3 + 1) + 34, 46, 'disp', g + 1, `${MID} font-weight="800" fill="${TEAL}"`)).join('');
+  s += T(590, 2745, 46, 'cjk', 'Loop 3 層繞 4 圈', `text-anchor="end" font-weight="900" fill="${TEAL}"`) + T(590, 3415, 46, 'cjk', '一般 12 層', `text-anchor="end" font-weight="900" fill="${BLUE}"`)
+    + T(1410, 2745, 50, 'cjk', '每個字 12 份', `id="kvLoopT" font-weight="900" fill="${INK}"`) + T(1410, 3415, 50, 'cjk', '每個字 12 份', `font-weight="900" fill="${INK}"`);
+  s += `<g id="kvBr"><path d="M${KX(0)} 2412H${KX(2) + 100}M${KX(3)} 2412H${KX(5) + 100}" stroke="${INK}" stroke-opacity=".4" stroke-width="4"/>`
+    + T((KX(0) + KX(2) + 100) / 2, 2395, 40, 'hand', '讀題目：全留', `${MID} fill="${PINKI}"`) + T((KX(3) + KX(5) + 100) / 2, 2395, 40, 'hand', '生字：留第 4 圈', `${MID} fill="${TEAL}"`) + '</g>';
+  return s + '</g>';
+}
+
+/* ---------- world: loops as streetlamps (drawn at col 3, row 2, moved to col 1, row 3) ---------- */
+const LS = .6, LB = 3560, LX = [0, 1, 2, 3, 4, 5].map(i => 4120 + i * 262);
+function buildLamps() {
+  let s = `<g id="gLamps"><rect x="4060" y="${LB}" width="1620" height="60" fill="url(#dotBs)" opacity=".22"/><line x1="4060" x2="5680" y1="${LB}" y2="${LB}" stroke="${INK}" stroke-opacity=".3" stroke-width="3"/>`;
+  s += T(4120, 2490, 48, 'cjk', '算力預算', `font-weight="900" fill="${INK}"`)
+    + `<rect x="4420" y="2446" width="1180" height="56" rx="28" fill="none" stroke="${INK}" stroke-opacity=".3" stroke-width="4"/><rect id="budget" x="4420" y="2446" width="1" height="56" rx="28" fill="${TEAL}"/>`;
+  LX.forEach((x, i) => { const k = LS, hx = x + 150 * k, hy = LB - 852 * k;
+    s += `<g id="lamp${i}">
+      <ellipse class="pool" cx="${hx}" cy="${LB}" rx="${250 * k}" ry="${48 * k}" fill="url(#dotP)" mask="url(#fade)"/>
+      <circle class="glow" cx="${hx}" cy="${hy}" r="${330 * k}" fill="url(#dotP)" mask="url(#fade)"/>
+      <path d="M${x} ${LB}V${LB - 860 * k}Q${x} ${LB - 925 * k} ${x + 60 * k} ${LB - 925 * k}H${hx}" fill="none" stroke="${INK}" stroke-width="${16 * k}" stroke-linecap="round"/>
+      <path d="M${hx - 46 * k} ${LB - 925 * k}h${92 * k}l${34 * k} ${58 * k}h${-160 * k}z" fill="${INK}"/>
+      <circle cx="${hx}" cy="${hy}" r="${24 * k}" fill="${SHEET}" stroke="${INK}" stroke-width="${4 * k}"/>
+      <circle class="bulb" cx="${hx}" cy="${hy}" r="${24 * k}" fill="${PINK}"/>
+      <rect x="${x - 34 * k}" y="${LB - 12 * k}" width="${68 * k}" height="${12 * k}" rx="${4 * k}" fill="${INK}"/>`
+      + T(x + 45, LB + 84, 52, 'hand lab', `${i + 1} 圈`, `${MID} fill="${INK}"`) + '</g>'; });
+  return at(-3900, 2150, s + '</g>');
+}
+
+/* ---------- world: Ouro's exit threshold (col 2, row 3) ---------- */
+const EX_W = ['今天', '天氣', '很', '好', '嗎'], EX_B = [1, 2, 1, 3, 2];
+function buildExit() {
+  let s = '<g id="gExit">' + T(2160, 4640, 48, 'cjk', '門檻', `font-weight="900" fill="${INK}"`)
+    + `<line x1="2330" x2="3600" y1="4624" y2="4624" stroke="${INK}" stroke-opacity=".2" stroke-width="12" stroke-linecap="round"/>`
+    + `<line id="exFill" x1="2330" x2="2331" y1="4624" y2="4624" stroke="${TEAL}" stroke-width="12" stroke-linecap="round"/>`
+    + `<circle id="exKnob" cx="2330" cy="4624" r="34" fill="${SHEET}" stroke="${TEAL}" stroke-width="10"/>`
+    + T(2330, 4730, 40, 'cjk', '低：早點停', `fill="${MUTED}"`) + T(3600, 4730, 40, 'cjk', '高：多繞幾圈', `text-anchor="end" fill="${MUTED}"`)
+    + `<rect x="3330" y="4470" width="270" height="62" rx="31" fill="none" stroke="${MUTED}" stroke-width="3" stroke-dasharray="10 8"/>` + T(3465, 4514, 40, 'cjk', '論文的設計', `${MID} font-weight="700" fill="${MUTED}"`);
+  EX_W.forEach((w, i) => { const cx = 2330 + i * 310;
+    for (let k = 0; k < 4; k++) s += `<circle cx="${cx}" cy="${5440 - k * 130}" r="46" fill="none" stroke="${TEAL}" stroke-opacity=".35" stroke-width="5"/><circle id="ex${i}_${k}" cx="${cx}" cy="${5440 - k * 130}" r="46" fill="${TEAL}"/>`;
+    s += `<rect x="${cx - 110}" y="5540" width="220" height="100" rx="18" fill="${MIST}"/>` + T(cx, 5610, 54, 'cjk', w, `${MID} font-weight="900" fill="${INK}"`); });
+  s += T(2160, 5770, 46, 'cjk', '每個字各自決定繞幾圈（1–4 圈）', `fill="${MUTED}"`);
+  return s + '</g>';
+}
+
+/* ---------- world: research on edge devices (col 3, row 3) ---------- */
+// [title, who and when, where it was actually measured, measured on the device itself?]
+const EDGE = [['手機', 'Meta MobileLLM（2024 年 2 月）', 'iPhone 13 實測', 1], ['手錶、眼鏡', 'Qualcomm 語音辨識（NeurIPS 2026）', '在 GPU 上測', 0],
+  ['壓縮到 4 位元', '台大、聯發科 LoopQ（2026 年 5 月）', '在 GPU 上測', 0], ['參數少一半', 'MIT Hyperloop（2026 年 4 月）', '在 GPU 上測', 0]];
+function edgeIcon(i, cx, cy) {
+  const st = `fill="none" stroke="${INK}" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"`;
+  if (i === 0) return `<rect x="${cx - 75}" y="${cy - 130}" width="150" height="260" rx="26" ${st}/><path d="M${cx - 22} ${cy - 100}h44" ${st}/><circle cx="${cx}" cy="${cy + 20}" r="40" fill="none" stroke="${TEAL}" stroke-width="10"/>`;
+  if (i === 1) return `<rect x="${cx - 190}" y="${cy - 130}" width="100" height="260" rx="20" fill="${MIST}"/><circle cx="${cx - 140}" cy="${cy}" r="72" fill="${SHEET}" ${st}/><circle cx="${cx - 140}" cy="${cy}" r="30" fill="none" stroke="${TEAL}" stroke-width="9"/>`
+    + `<circle cx="${cx + 60}" cy="${cy}" r="56" ${st}/><circle cx="${cx + 200}" cy="${cy}" r="56" ${st}/><path d="M${cx + 116} ${cy}q14-16 28 0M${cx + 4} ${cy - 10}l-36-24M${cx + 256} ${cy - 10}l36-24" ${st}/>`;
+  if (i === 2) { let p = ''; for (let k = 0; k < 5; k++) { const o = -100 + k * 50; p += `M${cx + o} ${cy - 130}v-30M${cx + o} ${cy + 130}v30M${cx - 130} ${cy + o}h-30M${cx + 130} ${cy + o}h30`; }
+    return `<rect x="${cx - 130}" y="${cy - 130}" width="260" height="260" rx="20" fill="${INK}"/><path d="${p}" ${st}/>` + T(cx, cy + 34, 96, 'disp', '4', `${MID} font-weight="800" fill="${SHEET}"`); }
+  return `<rect x="${cx - 170}" y="${cy - 90}" width="340" height="70" rx="10" fill="${BLUE}"/><rect x="${cx - 170}" y="${cy + 20}" width="170" height="70" rx="10" fill="${TEAL}"/>`
+    + `<rect x="${cx}" y="${cy + 20}" width="170" height="70" rx="10" fill="none" stroke="${TEAL}" stroke-width="5" stroke-dasharray="12 10"/>`;
+}
+function buildEdge() {
+  let s = '<g id="gEdge">';
+  EDGE.forEach(([a, b, where, real], i) => { const x = 4080 + (i % 2) * 820, y = 4520 + Math.floor(i / 2) * 700, cx = x + 380, bw = real ? 330 : 270;
+    s += `<g id="eg${i}"><rect x="${x + 14}" y="${y + 14}" width="760" height="640" fill="url(#dotBs)" opacity=".25"/><rect x="${x}" y="${y}" width="760" height="640" fill="${SHEET}" stroke="${INK}" stroke-opacity=".16" stroke-width="3"/>`
+      + `<rect x="${x + 24}" y="${y + 22}" width="${bw}" height="62" rx="31" fill="${real ? TEAL : 'none'}" stroke="${real ? TEAL : MUTED}" stroke-width="3" ${real ? '' : 'stroke-dasharray="10 8"'}/>`
+      + T(x + 24 + bw / 2, y + 66, 40, 'cjk', where, `${MID} font-weight="700" fill="${real ? SHEET : MUTED}"`)
+      + edgeIcon(i, cx, y + 265) + T(cx, y + 500, 56, 'cjk', a, `${MID} font-weight="900" fill="${INK}"`) + T(cx, y + 570, 40, 'cjk', b, `${MID} fill="${MUTED}"`) + '</g>'; });
+  return s + '</g>';
+}
+
+/* ---------- build ---------- */
+$('#world').innerHTML = buildTitle() + buildLLM() + buildStacks() + buildAna() + buildCot() + buildOuro() + buildCost() + buildKV() + buildLamps() + buildExit() + buildEdge() + buildMem() + buildSpace() + buildKVQ() + buildTime() + buildReads();
+const E = id => document.getElementById(id);
+const G = {title:E('gTitle'), llm:E('gLLM'), stackL:E('gStackL'), stackR:E('gStackR'), approx:E('gApprox'), ana:E('gAna'), cot:E('gCot'), ouro:E('gOuro'),
+  cost:E('gCost'), kv:E('gKV'), lamps:E('gLamps'), exit:E('gExit'), edge:E('gEdge'), mem:E('gMem'), space:E('gSpace'), kvq:E('gKVQ'), time:E('gTime'), reads:E('gReads')};
+const RD = RO.map((row, r) => ({cells:row.seq.map((_, i) => E(`rc${r}_${i}`)), cnt:E('rn' + r),
+  slots:[...Array(row.cap)].map((_, j) => ({box:E(`rs${r}_${j}`), txt:E(`rst${r}_${j}`)}))}));
+const tbars = TM.map((r, i) => ({b:E('tb' + i), v:E('tv' + i), p:E('tp' + i), ms:r[2]}));
+const q = {cards:QT.map((_, i) => E('kq' + i)), keys:QT.map((_, i) => E('kk' + i)), arcs:QT.map((_, i) => E('qa' + i)), he:E('qHe'), bub:E('qBub'), vp:E('qvp'), dot:E('qDot'), box:E('qBox')};
+const sp = {A:E('gSpA'), B:E('gSpB'), a0:E('spA0'), a1:E('spA1'), al:E('spAl'), ac:E('spAc'), b0:E('spB0'), b1:E('spB1'), dot:E('spDot'), n:E('spN')};
+const el = {ptitle:E('ptitle'), tRing:E('tRing'), tDot:E('tDot'), anaRing:E('anaRing'), tokL:E('tokL'), tokR:E('tokR'), cycR:E('cycR'), loopR:E('loopR'), cntR:E('cntR'),
+  cotN:E('cotN'), cotDot:E('cotDot'), budget:E('budget'), wash:E('wash'), grain:E('grain'),
+  llmText:E('llmText'), llmCaret:E('llmCaret'), llmArr:E('llmArr'), exFill:E('exFill'), exKnob:E('exKnob')};
+const llmC = [0, 1, 2].map(i => E('llmC' + i)), llmS = [0, 1, 2].map(i => E('llmS' + i));
+const anaM = [0, 1, 2].map(i => E('anaM' + i));
+const mL = [...E('mL').children], mR = [...E('mR').children], outL = E('outL'), outR = E('outR'), mLt = E('mLt'), mRt = E('mRt');
+const cot = {strip:E('cotStrip'), top:E('cotTop'), topT:E('cotTopT'), move:E('cotMove'), moveT:E('cotMoveT'), cyc:E('cycC'),
+  paths:[0, 1, 2].map(i => E('cotP' + i)), words:[0, 1, 2].map(i => E('cotW' + i))};
+const cycCLen = cot.cyc.getTotalLength();
+const mbars = []; MG.forEach((g, gi) => g.v.forEach((v, j) => mbars.push({r:E(`mb${gi}${j}`), v})));
+const memEq = E('memEq'), memNote = E('memNote');
+const fr = x => x - Math.floor(x);
+function placeStrip(g, x, y, seed) {
+  g.setAttribute('transform', `translate(${x.toFixed(1)} ${y.toFixed(1)})`);
+  if (g._seed === seed) return;
+  g._seed = seed;
+  g.querySelectorAll('.sc').forEach((c, i) => c.setAttribute('fill-opacity', (.15 + .85 * fr(Math.sin((i + 1) * (seed + 3) * 12.9898) * 43758.5453)).toFixed(2)));
+}
+const meterSet = (cells, n, c) => cells.forEach((r, j) => r.setAttribute('fill', j < n ? c : MIST));
+const obars = OURO.map((o, i) => { const g = E('ob' + i); return {fr:g.querySelector('.fr'), sh:g.querySelector('.sh'), v:o[2]}; });
+const oNotes = [E('oN0'), E('o3b'), E('o3t')];
+const cotA = E('gCotA'), cotB = E('gCotB');
+const kvCols = KW.map((_, c) => ({g:E('kvc' + c), loop:[...Array(12)].map((_, r) => E(`kvl${c}_${r}`))})), kvBr = E('kvBr'), kvLoopT = E('kvLoopT');
+const lampEls = LX.map((_, i) => { const g = E('lamp' + i); return {glow:g.querySelector('.glow'), pool:g.querySelector('.pool'), bulb:g.querySelector('.bulb'), lab:g.querySelector('.lab')}; });
+const cbars = []; CG.forEach((g, gi) => g.v.forEach((v, j) => cbars.push({r:E(`cb${gi}${j}`), lab:E(`cv${gi}${j}`), v})));
+const exDots = EX_W.map((_, i) => [0, 1, 2, 3].map(k => E(`ex${i}_${k}`)));
+const edges = EDGE.map((_, i) => E('eg' + i));
+const cycLen = el.cycR.getTotalLength();
+
+/* ---------- state ---------- */
+const DEF = {title:0, llm:0, stackL:0, stackR:0, approx:0, tokL:0, tokR:0, ana:0, kvq:0, time:0, reads:0, space:0, spA:0, spB:0, cot:0, cotA:0, cotB:0, mem:0, ouro:0, cost:0, kv:0, kvr:0, lamps:0, lit:0, budget:0, exit:0, edge:0, dark:0};
+const cur = {...DEF}; let tgt = {...DEF};
+let idx = 0, stepStart = performance.now(), flight = null;
+let camS = {cx:1000, cy:900, s:1, sx:0, sy:0};
+const camEl = $('#cam'), driftEl = $('#drift');
+const vis = v => .14 + .86 * v; // regions stay faintly printed on the poster when the camera is elsewhere
+
+function setO(e, o) { if (o < .004) { e.style.opacity = 0; e.style.visibility = 'hidden'; } else { e.style.opacity = o.toFixed(3); e.style.visibility = 'visible'; } }
+const setT = (e, s) => { if (e.textContent !== s) e.textContent = s; };
+
+function stage() {
+  const W = innerWidth, H = innerHeight;
+  const footTop = H - Math.max(54, $('#foot').offsetHeight + 6), c = $('#copy').getBoundingClientRect();
+  if (document.body.classList.contains('wide')) {
+    const x = c.right + Math.max(44, W * .025), y = Math.max(20, H * .05); // start past the fog's fade
+    return {x, y, w:Math.max(200, W - x - Math.max(16, W * .03)), h:Math.max(200, footTop - y)};
+  }
+  const y = c.bottom + 32;
+  return {x:16, y, w:W - 32, h:Math.max(140, footTop - y)};
+}
+function camTarget(s) {
+  const S = stage(), [x, y, w, h] = s.cam;
+  return {cx:x + w / 2, cy:y + h / 2, s:Math.min(S.w / w, S.h / h), sx:S.x + S.w / 2, sy:S.y + S.h / 2};
+}
+function applyCam() { camEl.style.transform = `translate(${camS.sx - camS.cx * camS.s}px,${camS.sy - camS.cy * camS.s}px) scale(${camS.s})`; }
+function layoutFog() {
+  const r = $('#copy').getBoundingClientRect();
+  document.body.style.setProperty('--fx', r.right + 'px');
+  document.body.style.setProperty('--fy', r.bottom + 'px');
+}
+
+function typeIn(e, html) {
+  e.innerHTML = html;
+  if (RM) return;
+  let i = 0;
+  const walk = n => {
+    for (const c of [...n.childNodes]) {
+      if (c.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        for (const ch of c.textContent) { const s = document.createElement('span'); s.className = 'ch'; s.style.animationDelay = (i++ * 24) + 'ms'; s.textContent = ch; frag.appendChild(s); }
+        c.replaceWith(frag);
+      } else if (c.nodeType === 1 && c.tagName !== 'BR') walk(c);
+    }
+  };
+  walk(e);
+}
+
+function go(n, instant = false) {
+  n = Math.max(0, Math.min(steps.length - 1, n));
+  idx = n; const s = steps[n];
+  stepStart = performance.now();
+  tgt = {...DEF, ...s.t};
+  document.body.classList.toggle('statement', !!s.statement);
+  typeIn($('#head'), s.head || '');
+  $('#sub').innerHTML = s.sub || '';
+  $('#src').textContent = s.src || '';
+  $('#pg').textContent = String(n + 1).padStart(2, '0') + ' / ' + steps.length;
+  $('#prog').style.width = (n / (steps.length - 1) * 100) + '%';
+  $('#noteText').textContent = s.note || '';
+  layoutFog();
+  const to = camTarget(s);
+  if (instant || RM) { flight = null; camS = {...to}; applyCam(); }
+  else {
+    const d = Math.hypot(to.cx - camS.cx, to.cy - camS.cy) * Math.min(camS.s, to.s);
+    flight = {from:{...camS}, to, t0:performance.now(), dur:Math.min(3400, 1100 + d * .55), arc:Math.min(1.8, d / (innerWidth * .9))};
+    camEl.style.willChange = 'transform';
+  }
+  try { history.replaceState(null, '', '#step-' + (n + 1)); } catch (e) {}
+}
+
+/* ---------- loop ---------- */
+let last = performance.now();
+const ring = (e, cx, cy, r, a) => { e.setAttribute('cx', (cx + r * Math.cos(a)).toFixed(1)); e.setAttribute('cy', (cy + r * Math.sin(a)).toFixed(1)); };
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
+  const st = (now - stepStart) / 1000, s = steps[idx];
+  const k = 1 - Math.exp(-dt * (RM ? 60 : 3.4));
+  for (const key in cur) cur[key] += (tgt[key] - cur[key]) * k;
+
+  if (flight) {
+    const x = clamp01((now - flight.t0) / flight.dur), e = ease(x), f = flight.from, t = flight.to;
+    const ls = Math.log(f.s) + (Math.log(t.s) - Math.log(f.s)) * e;
+    camS = {cx:f.cx + (t.cx - f.cx) * e, cy:f.cy + (t.cy - f.cy) * e, s:Math.exp(ls) / (1 + flight.arc * Math.sin(Math.PI * e)), sx:f.sx + (t.sx - f.sx) * e, sy:f.sy + (t.sy - f.sy) * e};
+    if (x >= 1) { flight = null; camS = {...t}; camEl.style.willChange = 'auto'; }
+    applyCam();
+  }
+  driftEl.style.transform = RM ? 'none' : `translate(${(Math.sin(now / 4100) * 5).toFixed(2)}px,${(Math.sin(now / 5300) * 3.5).toFixed(2)}px)`;
+  setO(el.wash, cur.dark * .8);
+
+  // title
+  setO(el.ptitle, vis(cur.title)); setO(G.title, vis(cur.title));
+  if (!RM) el.tRing.setAttribute('stroke-dashoffset', (-now / 30).toFixed(1));
+  ring(el.tDot, 1500, 1270, 250, RM ? -Math.PI / 2 : now / 1100 - Math.PI / 2);
+
+  // phone keyboard: suggest, pick the first, append, repeat
+  setO(G.llm, vis(cur.llm));
+  const onLLM = s.k === 'llm' && !RM, per = 1.8;
+  const stg = onLLM ? Math.floor(st / per) % LLM_SEQ.length : 1, ph = onLLM ? (st % per) / per : 1;
+  const [ctx, sug] = LLM_SEQ[stg], picked = ph > .62;
+  setT(el.llmText, ctx + (picked ? sug[0] : ''));
+  sug.forEach((w, i) => setT(llmS[i], w));
+  llmC[0].setAttribute('fill-opacity', (picked ? 1 : .55 + .45 * Math.abs(Math.sin(st * 5))).toFixed(2));
+  setO(el.llmArr, onLLM ? clamp01((ph - .42) / .12) * (1 - clamp01((ph - .85) / .1)) : 0);
+  el.llmCaret.setAttribute('x', (2696 + el.llmText.getComputedTextLength()).toFixed(1));
+  setO(el.llmCaret, RM || Math.floor(now / 500) % 2 ? 1 : 0);
+
+  // stacks
+  setO(G.stackL, vis(cur.stackL)); setO(G.stackR, vis(cur.stackR)); setO(G.approx, cur.approx);
+  { // 12 layers: the strip climbs once, the meter counts each layer it passes
+    const t = RM ? 4 : (now / 1000) % 4.2, pL = Math.min(1, t / 3.2), y = 1300 - pL * 1000;
+    const on = cur.tokL > .5, passed = on ? Math.max(0, Math.min(12, Math.floor((1240 - y) / 73))) : 12;
+    setO(el.tokL, cur.tokL * (pL < 1 ? 1 : 0)); placeStrip(el.tokL, 4390, y, passed);
+    meterSet(mL, passed, BLUE); setT(mLt, `經過 ${passed} 層`);
+    setO(outL, on && pL < 1 ? .2 : 1);
+  }
+  { // 3 layers x 4 laps: same 12 cells, then the word comes out
+    const t = RM ? 7 : st % 8.2, done = t >= 6.8, q = Math.min(t, 6.79) / 1.7, lap = Math.floor(q) + 1, d = (q % 1) * cycLen;
+    const pt = el.cycR.getPointAtLength(d), inLap = d <= 328 ? (pt.y < 915) + (pt.y < 831) + (pt.y < 747) : 3;
+    const on = cur.tokR > .5, total = !on || done ? 12 : (lap - 1) * 3 + inLap;
+    setO(el.tokR, cur.tokR * (done ? 0 : 1)); placeStrip(el.tokR, pt.x, pt.y, total);
+    meterSet(mR, total, TEAL); setT(mRt, `經過 ${total} 層`);
+    setT(el.cntR, `第 ${on && !done ? lap : 4} 圈`);
+    setO(outR, !on || done ? 1 : 0);
+  }
+  if (!RM) el.loopR.setAttribute('stroke-dashoffset', (-now / 30).toFixed(1));
+
+  // one reader, three passes
+  setO(G.ana, vis(cur.ana));
+  anaM.forEach((m, i) => setO(m, s.k === 'ana' && !RM ? clamp01((st - .6 - i * .9) / .35) : 1));
+  if (!RM) el.anaRing.setAttribute('stroke-dashoffset', (-now / 40).toFixed(1));
+
+  // paper vs mental arithmetic
+  setO(G.cot, vis(cur.cot)); setO(cotA, .25 + .75 * Math.max(cur.cotA, cur.cotB * .55)); setO(cotB, .2 + .8 * cur.cotB);
+  { // outer loop (A): every step becomes a word; inner loop (B): 4 laps per word
+    let sp = null, topOn = false, mv = null, shown = 0, lapTxt = '', word = '';
+    const follow = (i, f) => { const P = cot.paths[i], p = P.getPointAtLength(clamp01(f) * P.getTotalLength()); return [p.x, p.y]; };
+    if (s.k === 'cotA' && !RM) {
+      const CA = 2.6, c = Math.floor(st / CA) % 4, ph = (st % CA) / CA;
+      shown = c; if (c < 3) { word = W3[c];
+        if (ph < .4) sp = [CX, 1180 - ph / .4 * 480]; else if (ph < .5) topOn = true; else mv = follow(c, (ph - .5) / .5); }
+    } else if (s.k === 'cotB' && !RM) {
+      const CB = 5.6, c = Math.floor(st / CB) % 4, t = st % CB;
+      shown = c; if (c < 3) { word = W3[c];
+        if (t < .5) sp = [CX, 1180 - t / .5 * 212];
+        else if (t < 4.5) { const q = (t - .5) / 1.0, p = cot.cyc.getPointAtLength((q % 1) * cycCLen); sp = [p.x, p.y]; lapTxt = `第 ${Math.floor(q) + 1} 圈`; }
+        else if (t < 4.8) { topOn = true; lapTxt = '第 4 圈'; } else mv = follow(c, (t - 4.8) / .8); }
+    }
+    setO(cot.strip, sp ? 1 : 0); if (sp) placeStrip(cot.strip, sp[0], sp[1], Math.floor(sp[1] / 60) + Math.floor(sp[0] / 60) * 7);
+    setT(cot.topT, word); setT(cot.moveT, word); setO(cot.top, topOn ? 1 : 0);
+    setO(cot.move, mv ? 1 : 0); if (mv) cot.move.setAttribute('transform', `translate(${(mv[0] - CX).toFixed(1)} ${(mv[1] - 600).toFixed(1)})`);
+    cot.words.forEach((w, j) => setO(w, j < shown ? 1 : 0));
+    setT(el.cotN, lapTxt); setO(el.cotN, lapTxt ? 1 : 0);
+  }
+
+  // KV cache: cards appear, 他 asks, the query matches the two people, a value flows to 他, the cards get boxed as the cache
+  setO(G.kvq, vis(cur.kvq));
+  {
+    const on = s.k === 'kvq' && !RM, at0 = d => on ? clamp01((st - d) / .3) : 1;
+    q.cards.forEach((c, i) => setO(c, at0(.3 + i * .2)));
+    setO(q.he, at0(1.6)); setO(q.bub, at0(1.8));
+    q.arcs.forEach((a, i) => setO(a, at0(2.2 + i * .08) * (QT[i][2] ? 1 : .3)));
+    q.keys.forEach((k, i) => k.setAttribute('stroke', QT[i][2] && (!on || st > 2.8) ? PINK : BLUE));
+    const f = on ? clamp01((st - 3.2) / .8) : 1, P = q.vp.getPointAtLength(f * q.vp.getTotalLength());
+    q.dot.setAttribute('cx', P.x.toFixed(1)); q.dot.setAttribute('cy', P.y.toFixed(1)); setO(q.dot, on && st > 3.2 && st < 4.2 ? 1 : 0);
+    setO(q.box, at0(4.4));
+  }
+
+  // iPhone 13 timings: bars grow to their ms, labels ride the bar ends
+  setO(G.time, vis(cur.time));
+  tbars.forEach((t, i) => { const f = clamp01(cur.time * 1.6 - i * .25), w = Math.max(1, t.ms * TS * f);
+    t.b.setAttribute('width', w.toFixed(1)); t.v.setAttribute('x', (TX + w + 24).toFixed(1)); setO(t.v, f);
+    if (t.p) { t.p.setAttribute('x', (TX + w + 24).toFixed(1)); setO(t.p, clamp01(f * 2 - 1)); } });
+
+  // DRAM reads: the six steps appear one by one in all three rows, each row counts its reads
+  setO(G.reads, vis(cur.reads));
+  {
+    const n = s.k === 'reads' && !RM ? Math.max(0, Math.min(6, Math.floor((st - .5) / .6) + 1)) : 6;
+    RD.forEach((row, r) => { let c = 0;
+      row.cells.forEach((cell, i) => { setO(cell, i < n ? 1 : 0); if (i < n && RO[r].load[i]) c++; });
+      setT(row.cnt, n ? `讀 ${c} 次` : '');
+      // replay the first n steps: a layer not in SRAM is read in, pushing out the oldest one when SRAM is full
+      const { cap, seq } = RO[r], mem = []; let now = null, read = false;
+      for (let i = 0; i < n; i++) { now = seq[i]; read = !mem.includes(now); if (read) { if (mem.length >= cap) mem.shift(); mem.push(now); } }
+      row.slots.forEach((sl, j) => { const L = mem[j], act = L !== undefined && L === now;
+        setT(sl.txt, L === undefined ? '' : String(L));
+        sl.box.setAttribute('fill', act ? (read ? PINK : TEAL) : SHEET); sl.txt.setAttribute('fill', act && !read ? SHEET : INK); }); });
+  }
+
+  // meaning as positions: A = king/queen offsets, B = each loop pushes the point one hop
+  setO(G.space, vis(cur.space)); setO(sp.A, 1 - cur.spB); setO(sp.B, cur.spB);
+  {
+    const onA = s.k === 'spA' && !RM, fA = d => onA ? clamp01((st - d) / .4) : 1;
+    setO(sp.a0, fA(.4)); setO(sp.a1, fA(1.2)); setO(sp.al, fA(1.6)); setO(sp.ac, fA(2.2));
+    const onB = s.k === 'spB' && !RM, t = onB ? st % 7.4 : 99;
+    const W = [[.6, 2.0], [2.2, 3.6], [3.8, 4.6], [4.8, 5.6]]; // when each loop moves the point
+    let k = 0, f = 1; W.forEach(([a, b], i) => { if (t >= a) { k = i; f = clamp01((t - a) / (b - a)); } });
+    const before = t < W[0][0], [x0, y0] = HOPS[before ? 0 : k], [x1, y1] = HOPS[before ? 0 : k + 1], e = ease(f);
+    sp.dot.setAttribute('cx', (x0 + (x1 - x0) * e).toFixed(1)); sp.dot.setAttribute('cy', (y0 + (y1 - y0) * e).toFixed(1));
+    setO(sp.b0, onB ? clamp01((t - .6) / .6) : 1); setO(sp.b1, onB ? clamp01((t - 2.2) / .6) : 1);
+    setT(sp.n, before ? '' : `第 ${k + 1} 圈`);
+  }
+
+  // reasoning vs stored knowledge
+  setO(G.mem, vis(cur.mem));
+  mbars.forEach((b, i) => { const h = Math.max(.01, MH * b.v * clamp01(cur.mem * 1.7 - i * .15)); b.r.setAttribute('y', MB - h); b.r.setAttribute('height', h); });
+  setO(memEq, clamp01(cur.mem * 2 - 1)); setO(memNote, clamp01(cur.mem * 2 - 1));
+
+  // Ouro sizes
+  setO(G.ouro, vis(cur.ouro));
+  obars.forEach((b, i) => { const h = Math.max(.01, b.v * OS * clamp01(cur.ouro * 1.7 - i * .2));
+    b.fr.setAttribute('y', OB - h); b.fr.setAttribute('height', h);
+    if (b.sh) { b.sh.setAttribute('y', OB - h - 16); b.sh.setAttribute('height', h); } });
+  oNotes.forEach(e => setO(e, clamp01(cur.ouro * 2 - 1)));
+
+  // memory vs compute
+  setO(G.cost, vis(cur.cost));
+  cbars.forEach((b, i) => { const sc = clamp01(cur.cost * 1.7 - i * .12), h = Math.max(.01, b.v * CU * sc); // last of 6 bars still reaches full height
+    b.r.setAttribute('y', CB - h); b.r.setAttribute('height', h); b.lab.setAttribute('y', CB - h - 24); setO(b.lab, sc); });
+
+  // KV cache notebooks
+  setO(G.kv, vis(cur.kv));
+  { // step A: words arrive one by one, each adds 12 loop cells vs 3 plain cells; step B: generated words keep only loop 4
+    const onA = s.k === 'kv1' && !RM;
+    kvCols.forEach((col, c) => {
+      setO(col.g, onA ? clamp01((st - .4 - c * .55) / .25) : 1);
+      col.loop.forEach((cell, r) => setO(cell, c >= KP && r < 9 ? 1 - .9 * cur.kvr : 1)); });
+    setO(kvBr, cur.kvr); setT(kvLoopT, cur.kvr > .5 ? '生出的字 3 份' : '每個字 12 份');
+  }
+
+  // LoopFormer
+  setO(G.lamps, vis(cur.lamps));
+  lampEls.forEach((l, i) => { const on = clamp01(cur.lit - i); setO(l.glow, on * .9); setO(l.pool, on * .65); setO(l.bulb, on); setO(l.lab, .3 + .7 * on); });
+  el.budget.setAttribute('width', Math.max(1, 1180 * cur.budget).toFixed(1));
+
+  // Ouro exit threshold: knob sweeps low -> high, each word's loop count follows
+  setO(G.exit, vis(cur.exit));
+  const lv = s.k === 'exit' && !RM ? .5 - .5 * Math.cos(st * .9) : .5, kx = 2330 + 1270 * lv;
+  el.exKnob.setAttribute('cx', kx.toFixed(1)); el.exFill.setAttribute('x2', kx.toFixed(1));
+  exDots.forEach((col, i) => { const n = Math.max(1, Math.min(4, EX_B[i] + Math.round((lv - .5) * 2.4)));
+    col.forEach((d, j) => setO(d, j < n ? 1 : 0)); });
+
+  // edge devices
+  setO(G.edge, vis(cur.edge));
+  edges.forEach((e, i) => setO(e, .3 + .7 * clamp01(cur.edge * 2.2 - i * .3)));
+}
+
+function resize() {
+  document.body.classList.toggle('wide', innerWidth >= 860 && innerWidth / innerHeight >= 1.15);
+  layoutFog();
+  const to = camTarget(steps[idx]);
+  if (flight) flight.to = to; else { camS = {...to}; applyCam(); }
+}
+
+/* ---------- input ---------- */
+let notesOn = false;
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key;
+  if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(k)) { e.preventDefault(); go(idx + 1); }
+  else if (['ArrowLeft', 'PageUp', 'Backspace'].includes(k)) { e.preventDefault(); go(idx - 1); }
+  else if (k === 'Home') go(0);
+  else if (k === 'End') go(steps.length - 1);
+  else if (k === 'n' || k === 'N') { notesOn = !notesOn; $('#notes').hidden = !notesOn; }
+  else if (k === 'f' || k === 'F') { try { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen?.(); p?.catch?.(() => {}); } catch (err) {} }
+  $('#hint').style.opacity = 0;
+});
+$('#viewport').addEventListener('click', e => { go(e.clientX < innerWidth * .2 ? idx - 1 : idx + 1); $('#hint').style.opacity = 0; });
+addEventListener('resize', resize);
+setTimeout(() => { $('#hint').style.opacity = 0; }, 7000);
+
+/* ---------- boot ---------- */
+const grainSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="220" height="220"><filter id="g"><feTurbulence type="fractalNoise" baseFrequency=".85" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .1  0 0 0 0 .13  0 0 0 0 .25  2.6 0 0 0 -1.45"/></filter><rect width="100%" height="100%" filter="url(#g)"/></svg>';
+el.grain.style.backgroundImage = `url("data:image/svg+xml,${encodeURIComponent(grainSvg)}")`;
+document.body.classList.toggle('wide', innerWidth >= 860 && innerWidth / innerHeight >= 1.15);
+const m = /^#step-(\d+)$/.exec(location.hash);
+go(m ? Number(m[1]) - 1 : 0, true);
+Object.assign(cur, tgt);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(resize);
+requestAnimationFrame(t => { last = t; frame(t); });
+})();
+</script>
+
+</html>

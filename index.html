@@ -207,7 +207,7 @@ const steps = [
   head:'KV cache 為什麼沒省：<br>每經過一次層，就存一套。',
   sub:'每個字每經過一次層，就留一套 Key 和 Value。loop 每個字經過 12 次，KV cache 就跟 12 層的模型一樣多。',
   src:S_OU + '，5.4.2 節；Sebastian Raschka 架構整理；圖是示意',
-  note:'• LLM 生字時，會把前面每個字在每一層算好的結果存起來，叫 KV cache\n• 一般模型本來就是一層一份：12 層的模型，每個字存 12 份\n• 後面的字經過第 k 層時，要回頭看前面每個字「在第 k 層」的樣子\n• Loop 模型每繞一圈，同一層算出來的東西都不一樣，所以每一圈都要各存一份\n• 3 層 × 4 圈＝每個字 12 份，跟 12 層的模型一樣\n• Ouro 論文寫的「4 倍」，是跟參數一樣多的 3 層模型比'},
+  note:'• LLM 生字時，會把前面每個字在每一層算好的結果存起來，叫 KV cache\n• 題目的字是一次全部丟進去一起算；生出來的字才是一次一個\n• 一般模型本來就是一層一份：12 層的模型，每個字存 12 份\n• 後面的字經過第 k 層時，要回頭看前面每個字「在第 k 層」的樣子\n• Loop 模型每繞一圈，同一層算出來的東西都不一樣，所以每一圈都要各存一份\n• 3 層 × 4 圈＝每個字 12 份，跟 12 層的模型一樣\n• Ouro 論文寫的「4 倍」，是跟參數一樣多的 3 層模型比'},
  {cam:R.kv, t:{kv:1, kvr:1}, k:'kv2',
   head:'Ouro 再把 KV cache 也省下來：<br>生字時照樣繞 4 圈，只存最後一圈。',
   sub:'讀題目的字，12 份都要留；生出來的字，只留第 4 圈那 3 份。GSM8K 分數幾乎不變，MATH-500 少 2 分。',
@@ -519,7 +519,7 @@ function buildKV() {
   s += T(590, 2745, 46, 'cjk', 'Loop 3 層繞 4 圈', `text-anchor="end" font-weight="900" fill="${TEAL}"`) + T(590, 3415, 46, 'cjk', '一般 12 層', `text-anchor="end" font-weight="900" fill="${BLUE}"`)
     + T(1410, 2745, 50, 'cjk', '每個字 12 份', `id="kvLoopT" font-weight="900" fill="${INK}"`) + T(1410, 3415, 50, 'cjk', '每個字 12 份', `font-weight="900" fill="${INK}"`);
   s += `<g id="kvBr"><path d="M${KX(0)} 2412H${KX(2) + 100}M${KX(3)} 2412H${KX(5) + 100}" stroke="${INK}" stroke-opacity=".4" stroke-width="4"/>`
-    + T((KX(0) + KX(2) + 100) / 2, 2395, 40, 'hand', '讀題目：全留', `${MID} fill="${PINKI}"`) + T((KX(3) + KX(5) + 100) / 2, 2395, 40, 'hand', '生字：留第 4 圈', `${MID} fill="${TEAL}"`) + '</g>';
+    + T((KX(0) + KX(2) + 100) / 2, 2395, 40, 'hand', '讀題目：全留', `id="kvBrA" ${MID} fill="${PINKI}"`) + T((KX(3) + KX(5) + 100) / 2, 2395, 40, 'hand', '生字：留第 4 圈', `id="kvBrB" ${MID} fill="${TEAL}"`) + '</g>';
   s += `<g id="kvLeg"><rect x="1410" y="2795" width="60" height="30" rx="5" fill="${TEAL}"/>` + T(1485, 2822, 40, 'cjk', '存著', `fill="${INK}"`)
     + `<rect x="1412" y="2857" width="56" height="26" rx="5" fill="none" stroke="${TEAL}" stroke-width="3" stroke-dasharray="9 6"/>` + T(1485, 2882, 40, 'cjk', '算過、用完就丟', `fill="${INK}"`) + '</g>';
   return s + '</g>';
@@ -616,7 +616,7 @@ const meterSet = (cells, n, c) => cells.forEach((r, j) => r.setAttribute('fill',
 const obars = OURO.map((o, i) => { const g = E('ob' + i); return {fr:g.querySelector('.fr'), sh:g.querySelector('.sh'), v:o[2]}; });
 const oNotes = [E('oN0'), E('o3b'), E('o3t')];
 const cotA = E('gCotA'), cotB = E('gCotB');
-const kvCols = KW.map((_, c) => ({g:E('kvc' + c), loop:[...Array(12)].map((_, r) => E(`kvl${c}_${r}`)), dash:c >= KP ? [...Array(9)].map((_, r) => E(`kvd${c}_${r}`)) : []})), kvBr = E('kvBr'), kvLoopT = E('kvLoopT'), kvLeg = E('kvLeg');
+const kvCols = KW.map((_, c) => ({g:E('kvc' + c), loop:[...Array(12)].map((_, r) => E(`kvl${c}_${r}`)), dash:c >= KP ? [...Array(9)].map((_, r) => E(`kvd${c}_${r}`)) : []})), kvBr = E('kvBr'), kvLoopT = E('kvLoopT'), kvLeg = E('kvLeg'), kvBrA = E('kvBrA'), kvBrB = E('kvBrB');
 const lampEls = LX.map((_, i) => { const g = E('lamp' + i); return {glow:g.querySelector('.glow'), pool:g.querySelector('.pool'), bulb:g.querySelector('.bulb'), lab:g.querySelector('.lab')}; });
 const cbars = []; CG.forEach((g, gi) => g.v.forEach((v, j) => cbars.push({r:E(`cb${gi}${j}`), lab:E(`cv${gi}${j}`), v})));
 const exDots = EX_W.map((_, i) => [0, 1, 2, 3].map(k => E(`ex${i}_${k}`)));
@@ -846,18 +846,19 @@ function frame(now) {
 
   // KV cache notebooks
   setO(G.kv, vis(cur.kv));
-  { // step A: words arrive one by one, each adds 12 loop cells vs 3 plain cells
+  { // step A: the question's words enter together (prefill), then generated words arrive one by one; each adds 12 loop cells vs 3 plain cells
     // step B: each generated word still runs loops 1-4, then its loop 1-3 cells turn into dashed outlines (computed, not kept)
     const onA = s.k === 'kv1' && !RM, onB = s.k === 'kv2' && !RM;
     kvCols.forEach((col, c) => {
-      setO(col.g, onA ? clamp01((st - .4 - c * .55) / .25) : 1);
+      setO(col.g, onA ? clamp01((st - (c < KP ? .4 : 1.2 + (c - KP) * .55)) / .25) : 1);
       const t0 = .4 + (c - KP) * 1.3;
       col.loop.forEach((cell, r) => {
         if (c < KP) return setO(cell, 1);
         if (onB) { const drop = r < 9 ? clamp01((st - t0 - 1.3) / .3) : 0;
           setO(cell, clamp01((st - t0 - Math.floor(r / 3) * .25) / .2) * (1 - drop)); if (r < 9) setO(col.dash[r], drop); }
         else { setO(cell, r < 9 ? 1 - cur.kvr : 1); if (r < 9) setO(col.dash[r], cur.kvr); } }); });
-    setO(kvBr, cur.kvr); setO(kvLeg, cur.kvr); setT(kvLoopT, cur.kvr > .5 ? '生出的字存 3 份' : '每個字 12 份');
+    setO(kvBr, cur.kv); setO(kvLeg, cur.kvr);
+    setT(kvBrA, cur.kvr > .5 ? '讀題目：全留' : '題目：一起算'); setT(kvBrB, cur.kvr > .5 ? '生字：留第 4 圈' : '生字：一次一個'); setT(kvLoopT, cur.kvr > .5 ? '生出的字存 3 份' : '每個字 12 份');
   }
 
   // LoopFormer
